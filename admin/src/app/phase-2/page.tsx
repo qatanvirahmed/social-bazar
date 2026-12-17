@@ -3,7 +3,7 @@
 import {
   Sparkles,
   KeyRound,
-  ImageCheck,
+  BadgeCheck,
   BarChart3,
   MessageSquareReply,
   ShieldCheck,
@@ -24,7 +24,7 @@ const CLAIM_STEPS = [
     title: "Zero-API Meta Screenshot Upload",
     description:
       "The owner temporarily places the code inside their Facebook page bio/post and uploads a Meta Business Suite screenshot directly to private Storage (no Graph API tokens required).",
-    icon: ImageCheck,
+    icon: BadgeCheck,
   },
   {
     step: "03",
