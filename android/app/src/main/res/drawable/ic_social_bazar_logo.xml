@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social Bazar Brand Mark: Orange (#EA580C) / Teal (#0F766E) split shopping bag -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left handle arc (Orange) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#EA580C"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M39,38 C39,24 46.5,20 54,20" />
+    <!-- Right handle arc (Teal) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0F766E"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M54,20 C61.5,20 69,24 69,38" />
+    <!-- Left half of shopping bag (Orange #EA580C) -->
+    <path
+        android:fillColor="#EA580C"
+        android:pathData="M24,38 L54,38 L54,88 L29,88 C25.7,88 23.1,85.2 23.4,81.9 L24,38 Z" />
+    <!-- Right half of shopping bag (Teal #0F766E) -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M54,38 L84,38 L84.6,81.9 C84.9,85.2 82.3,88 79,88 L54,88 L54,38 Z" />
+    <!-- Center subtle seam & verification checkmark -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M41,63 L50,72 L67,53" />
+</vector>

@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Role checks strictly via Custom Claims (zero Firestore get() calls)
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function isValidProofWebP() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 300 * 1024
+        && request.resource.contentType == 'image/webp';
+    }
+
+    // -------------------------------------------------------------------------
+    // Review Purchase Proofs: proofs/{YYYY-MM}/{reviewId}.webp
+    // - Admin-only read (NO public read)
+    // - Authenticated create only: WebP image, <= 300 KB
+    // - Filename must end with .webp and folder must match YYYY-MM
+    // - No overwrite/update by regular users
+    // -------------------------------------------------------------------------
+    match /proofs/{yearMonth}/{fileName} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn()
+        && yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && fileName.matches('^[A-Za-z0-9_-]+\\.webp$')
+        && isValidProofWebP();
+      allow update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Default deny for all other paths
+    // -------------------------------------------------------------------------
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

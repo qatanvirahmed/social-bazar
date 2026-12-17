@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_orange">#EA580C</color>
+    <color name="brand_orange_dark">#C2410C</color>
+    <color name="brand_orange_light">#FFEDD5</color>
+    <color name="brand_teal">#0F766E</color>
+    <color name="brand_teal_dark">#115E59</color>
+    <color name="brand_teal_light">#CCFBF1</color>
+    <color name="surface_white">#FFFFFF</color>
+    <color name="surface_offwhite">#F8FAFC</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+</resources>
