@@ -386,7 +386,7 @@ class BazarRepository {
 
     suspend fun claimRewardedAdXp(): Result<Int> = runCatching {
         val response = functions.getHttpsCallable("claimRewardedAdXp").call().await()
-        val map = response.data as? Map<*, *>
+        val map = response.getData() as? Map<*, *>
         (map?.get("newXp") as? Number)?.toInt() ?: 0
     }
 

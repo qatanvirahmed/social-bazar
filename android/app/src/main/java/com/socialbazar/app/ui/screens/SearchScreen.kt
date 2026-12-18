@@ -154,7 +154,7 @@ fun SearchScreen(
                 item(key = "empty", contentType = "empty") {
                     EmptyStateView(
                         illustration = EmptyIllustration.SEARCH,
-                        title = "No pages match "$debouncedQuery"",
+                        title = "No pages match \"$debouncedQuery\"",
                         subtitle = "Try another keyword or hashtag."
                     )
                 }

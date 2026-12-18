@@ -282,7 +282,7 @@ fun HomeScreen(
                         if (data.sponsored.isNotEmpty()) {
                             item(key = "sec_sponsored", contentType = "carousel") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SectionHeaderRow("Sponsored") { onOpenAllPages(null) }
+                                    SectionHeaderRow("Sponsored", onViewAll = { onOpenAllPages(null) })
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -304,7 +304,7 @@ fun HomeScreen(
                         if (data.topRated.isNotEmpty()) {
                             item(key = "sec_top_rated", contentType = "carousel") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SectionHeaderRow("Top Rated") { onOpenAllPages(null) }
+                                    SectionHeaderRow("Top Rated", onViewAll = { onOpenAllPages(null) })
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -331,7 +331,7 @@ fun HomeScreen(
                         if (data.mostLiked.isNotEmpty()) {
                             item(key = "sec_most_liked", contentType = "list_section") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SectionHeaderRow("Most Liked") { onOpenAllPages(null) }
+                                    SectionHeaderRow("Most Liked", onViewAll = { onOpenAllPages(null) })
                                     Column(
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -353,7 +353,7 @@ fun HomeScreen(
                         if (data.newEmerging.isNotEmpty()) {
                             item(key = "sec_new_emerging", contentType = "carousel") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SectionHeaderRow("New & Emerging") { onOpenAllPages(null) }
+                                    SectionHeaderRow("New & Emerging", onViewAll = { onOpenAllPages(null) })
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -375,7 +375,7 @@ fun HomeScreen(
                         if (data.recommended.isNotEmpty()) {
                             item(key = "sec_recommended", contentType = "list_section") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SectionHeaderRow("Recommended") { onOpenAllPages(null) }
+                                    SectionHeaderRow("Recommended", onViewAll = { onOpenAllPages(null) })
                                     Column(
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
