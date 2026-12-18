@@ -2,297 +2,178 @@ package com.socialbazar.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
-import com.socialbazar.app.R
-import com.socialbazar.app.data.model.SortOption
-import com.socialbazar.app.data.model.TaxonomyCatalog
+import com.socialbazar.app.data.model.PageSortOption
 import com.socialbazar.app.data.repository.BazarRepository
-import com.socialbazar.app.ui.components.PageCard
-import com.socialbazar.app.ui.theme.BrandOrange
-import com.socialbazar.app.ui.theme.BrandOrangeContainer
-import com.socialbazar.app.ui.theme.BrandTeal
-import com.socialbazar.app.ui.theme.BrandTealContainer
-import com.socialbazar.app.ui.theme.SurfaceOffWhite
-import com.socialbazar.app.ui.theme.SurfaceWhite
-import com.socialbazar.app.ui.theme.TextMuted
+import com.socialbazar.app.ui.components.*
+import com.socialbazar.app.ui.theme.*
+import kotlinx.coroutines.launch
 
+/**
+ * Top Rated / All Pages feed matched to draft screenshot 1000080948.jpg,
+ * preserving Paging 3 live Firestore sync & A-Z quick-jump bar.
+ */
 @Composable
 fun AllPagesScreen(
     repository: BazarRepository,
-    onPageClick: (String) -> Unit,
-    isTrendingDefault: Boolean
+    initialCategory: String? = null,
+    onBack: () -> Unit,
+    onOpenPageDetail: (String) -> Unit,
+    onRequireLogin: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var selectedSubCategory by remember { mutableStateOf<String?>(null) }
-    var selectedTag by remember { mutableStateOf<String?>(null) }
-    var sortOption by remember {
-        mutableStateOf(if (isTrendingDefault) SortOption.MOST_REVIEWED else SortOption.TOP_RATED)
-    }
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-    var selectedLetter by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    var selectedCategory by remember { mutableStateOf(initialCategory ?: "All") }
+    var sortOption by remember { mutableStateOf(PageSortOption.TOP_RATED) }
+    var activeLetter by remember { mutableStateOf<Char?>(null) }
+    var favIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val categories = remember { listOf("All", "Restaurants", "Fashion", "Kids", "Gadgets", "Beauty") }
+    val alphabet = remember { ('A'..'Z').toList() }
 
-    val pagesFlow = remember(searchQuery, selectedCategory, selectedSubCategory, selectedTag, sortOption, selectedLetter) {
-        repository.pagedPages(
-            searchQuery = searchQuery,
-            category = selectedCategory,
-            subCategory = selectedSubCategory,
-            tag = selectedTag,
+    val pagingFlow = remember(sortOption, selectedCategory) {
+        repository.getAllPagesFlow(
+            searchQuery = "",
             sortOption = sortOption,
-            azLetter = selectedLetter
+            verifiedOnly = false,
+            categoryFilter = if (selectedCategory == "All") null else selectedCategory
         )
     }
-    val lazyPagingItems = pagesFlow.collectAsLazyPagingItems()
-
-    val currentCategoryNode = TaxonomyCatalog.categories.firstOrNull { it.name == selectedCategory }
-    val subCategories = currentCategoryNode?.subCategories?.keys?.toList().orEmpty()
-    val tags = if (selectedSubCategory != null) {
-        currentCategoryNode?.subCategories?.get(selectedSubCategory).orEmpty()
-    } else emptyList()
-
-    val alphabet = ('A'..'Z').map { it.toString() }
+    val pagedItems = pagingFlow.collectAsLazyPagingItems()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SurfaceOffWhite)
+            .background(SoftBg)
+            .statusBarsPadding()
     ) {
-        Column(
+        // Rounded orange `<` back button + bold title
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceWhite)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(if (isTrendingDefault) R.string.nav_trending else R.string.all_pages_title),
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                Box {
-                    OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                        Text(stringResource(R.string.sort_label))
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_top_rated)) },
-                            onClick = { sortOption = SortOption.TOP_RATED; selectedLetter = null; sortMenuExpanded = false }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_most_reviewed)) },
-                            onClick = { sortOption = SortOption.MOST_REVIEWED; selectedLetter = null; sortMenuExpanded = false }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_newest)) },
-                            onClick = { sortOption = SortOption.NEWEST; selectedLetter = null; sortMenuExpanded = false }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_az)) },
-                            onClick = { sortOption = SortOption.A_Z; sortMenuExpanded = false }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.home_search_hint)) },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_search),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+            OrangeBackButton(onClick = onBack)
+            Text(
+                text = if (selectedCategory == "All") "Top Rated" else selectedCategory,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = SlateInk
             )
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            // Level 1: Category chips
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = {
-                            selectedCategory = null
-                            selectedSubCategory = null
-                            selectedTag = null
-                        },
-                        label = { Text(stringResource(R.string.filter_all)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = BrandOrangeContainer,
-                            selectedLabelColor = BrandOrange
-                        )
-                    )
-                }
-                items(TaxonomyCatalog.categories) { cat ->
-                    FilterChip(
-                        selected = selectedCategory == cat.name,
-                        onClick = {
-                            selectedCategory = cat.name
-                            selectedSubCategory = null
-                            selectedTag = null
-                        },
-                        label = { Text(cat.name) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = BrandOrangeContainer,
-                            selectedLabelColor = BrandOrange
-                        )
-                    )
-                }
-            }
-
-            // Level 2: Sub-category chips
-            if (subCategories.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(subCategories) { sub ->
-                        FilterChip(
-                            selected = selectedSubCategory == sub,
-                            onClick = {
-                                selectedSubCategory = if (selectedSubCategory == sub) null else sub
-                                selectedTag = null
-                            },
-                            label = { Text(sub) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = BrandTealContainer,
-                                selectedLabelColor = BrandTeal
-                            )
-                        )
-                    }
-                }
-            }
-
-            // Level 3: Micro-category Tags chips
-            if (tags.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(tags) { tag ->
-                        FilterChip(
-                            selected = selectedTag == tag,
-                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                            label = { Text(tag) }
-                        )
-                    }
-                }
+        // Category icon pills
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 12.dp)
+        ) {
+            items(categories) { cat ->
+                CategoryIconChip(
+                    label = cat,
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat }
+                )
             }
         }
 
-        Row(modifier = Modifier.weight(1f)) {
-            // Paging 3 list
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(count = lazyPagingItems.itemCount) { index ->
-                    lazyPagingItems[index]?.let { page ->
-                        PageCard(page = page, onClick = { onPageClick(page.id) })
-                    }
-                }
-
-                when (lazyPagingItems.loadState.refresh) {
-                    is LoadState.Loading -> item {
-                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = BrandOrange)
-                        }
-                    }
-                    is LoadState.Error -> item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (val refresh = pagedItems.loadState.refresh) {
+                is LoadState.Loading -> AllPagesRowShimmer(count = 5, modifier = Modifier.padding(top = 8.dp))
+                is LoadState.Error -> ErrorStateView(
+                    title = "Could not load pages",
+                    message = refresh.error.localizedMessage ?: "Firestore query error.",
+                    onRetry = { pagedItems.retry() }
+                )
+                is LoadState.NotLoading -> {
+                    if (pagedItems.itemCount == 0) {
+                        EmptyStateView(
+                            illustration = EmptyIllustration.SEARCH,
+                            title = "No pages found",
+                            subtitle = "Try selecting another category.",
+                            actionLabel = "Show All",
+                            onAction = { selectedCategory = "All"; activeLetter = null }
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(start = 16.dp, end = 30.dp, top = 6.dp, bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.fillMaxSize()
                         ) {
-                            Text(stringResource(R.string.error_generic), color = TextMuted)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { lazyPagingItems.retry() }) {
-                                Text(stringResource(R.string.retry))
+                            items(pagedItems.itemCount) { index ->
+                                val page = pagedItems[index]
+                                if (page != null) {
+                                    val isFav = page.id in favIds
+                                    DraftRichFeedCard(
+                                        page = page,
+                                        isFavorite = isFav,
+                                        onClick = { onOpenPageDetail(page.id) },
+                                        onFavoriteClick = {
+                                            if (repository.isGuest()) onRequireLogin()
+                                            else {
+                                                val next = !isFav
+                                                favIds = if (next) favIds + page.id else favIds - page.id
+                                                scope.launch { repository.toggleFavorite(page.id, next) }
+                                            }
+                                        }
+                                    )
+                                }
                             }
-                        }
-                    }
-                    else -> if (lazyPagingItems.itemCount == 0) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.empty_pages),
-                                modifier = Modifier.padding(24.dp),
-                                color = TextMuted
-                            )
+                            if (pagedItems.loadState.append is LoadState.Loading) {
+                                item {
+                                    Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Orange600)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // A–Z Quick Jump Bar
-            LazyColumn(
+            // Clean A-Z quick-jump sidebar
+            Column(
                 modifier = Modifier
-                    .width(26.dp)
-                    .fillMaxHeight()
-                    .background(SurfaceWhite)
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 3.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(PureWhite.copy(alpha = 0.85f))
+                    .padding(vertical = 4.dp, horizontal = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                items(alphabet) { letter ->
-                    val active = selectedLetter == letter
+                alphabet.forEach { ch ->
                     Text(
-                        text = letter,
-                        fontSize = 10.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) BrandOrange else TextMuted,
+                        text = ch.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (activeLetter == ch) Orange600 else SlateSubtle,
                         modifier = Modifier
                             .clickable {
-                                selectedLetter = if (active) null else letter
-                                sortOption = SortOption.A_Z
+                                activeLetter = ch
+                                sortOption = PageSortOption.ALPHABETICAL
+                                scope.launch {
+                                    val idx = (0 until pagedItems.itemCount).firstOrNull {
+                                        pagedItems[it]?.firstLetter == ch
+                                    }
+                                    if (idx != null) listState.animateScrollToItem(idx)
+                                }
                             }
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .padding(vertical = 0.5.dp, horizontal = 2.dp)
                     )
                 }
             }

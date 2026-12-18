@@ -1,157 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Social Bazar</string>
-    <string name="tagline">Verified reviews for Facebook shops</string>
+    <string name="app_tagline">Verified social commerce directory</string>
+    <string name="google_web_client_id" translatable="false">836548016435-s0ph6e9j2e7f0jbl81gtns9dltc1bibo.apps.googleusercontent.com</string>
 
-    <!-- Placeholders for Facebook SDK (replace with real values) -->
-    <string name="facebook_app_id">000000000000000</string>
-    <string name="facebook_client_token">REPLACE_WITH_FB_CLIENT_TOKEN</string>
-    <string name="google_web_client_id">836548016435-s0ph6e9j2e7f0jbl81gtns9dltc1bibo.apps.googleusercontent.com</string>
-
-    <!-- Navigation -->
+    <!-- 4-Tab Bottom Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_trending">Trending</string>
-    <string name="nav_alerts">Alerts</string>
-    <string name="nav_favorites">Favorites</string>
-    <string name="nav_profile">Profile</string>
+    <string name="nav_favorite">Favorite</string>
+    <string name="nav_profile">My Profile</string>
 
-    <!-- Onboarding -->
-    <string name="onboarding_skip">Skip</string>
-    <string name="onboarding_next">Next</string>
-    <string name="onboarding_get_started">Get Started</string>
-    <string name="onboarding_title_1">Discover Trusted Shops</string>
-    <string name="onboarding_desc_1">Find rated Facebook commerce pages by category, tags, and verified community feedback.</string>
-    <string name="onboarding_title_2">Proof-Backed Reviews</string>
-    <string name="onboarding_desc_2">Upload private purchase screenshots to earn a Verified Review badge and protect fellow shoppers.</string>
-    <string name="onboarding_title_3">Earn Points &amp; Badges</string>
-    <string name="onboarding_desc_3">Contribute new pages and verified reviews to climb the leaderboard and unlock Trusted Reviewer status.</string>
+    <!-- Actions & Forms -->
+    <string name="action_submit">Submit</string>
+    <string name="picture_url_label">Picture / Logo URL (Optional)</string>
+    <string name="picture_url_helper">Paste an image link if you have one, or skip</string>
+    <string name="picture_url_invalid">URL must start with https:// or http://</string>
 
-    <!-- Auth -->
-    <string name="auth_welcome">Welcome to Social Bazar</string>
-    <string name="auth_subtitle">Sign in to review shops, save favorites, and earn contributor badges.</string>
-    <string name="auth_email">Email</string>
-    <string name="auth_password">Password</string>
-    <string name="auth_name">Full Name</string>
-    <string name="auth_sign_in">Sign In</string>
-    <string name="auth_sign_up">Create Account</string>
-    <string name="auth_toggle_to_signup">New here? Create an account</string>
-    <string name="auth_toggle_to_signin">Already have an account? Sign in</string>
-    <string name="auth_forgot_password">Forgot Password?</string>
-    <string name="auth_reset_sent">Password reset link sent to your email.</string>
-    <string name="auth_continue_google">Continue with Google</string>
-    <string name="auth_continue_facebook">Continue with Facebook</string>
-    <string name="auth_fb_no_email_note">Facebook did not share an email. Your account will still work with your profile name and photo.</string>
-    <string name="auth_guest_skip">Continue as Guest</string>
-    <string name="auth_or">OR</string>
-    <string name="auth_sign_out">Sign Out</string>
-    <string name="auth_required_title">Sign in required</string>
-    <string name="auth_required_desc">Create a free account or sign in to save favorites, write reviews, submit pages, view alerts, and earn points.</string>
-    <string name="auth_cancel">Not now</string>
-
-    <!-- Home -->
-    <string name="home_search_hint">Search Facebook shops, tags…</string>
-    <string name="home_top_rated">Top Rated</string>
-    <string name="home_most_liked">Most Liked</string>
-    <string name="home_sponsored">Sponsored</string>
-    <string name="home_new_emerging">New &amp; Emerging</string>
-    <string name="home_recommended">Recommended for You</string>
-    <string name="home_see_all">See All</string>
-    <string name="home_submit_page">Submit Page</string>
-    <string name="ad_label">Sponsored Ad</string>
-    <string name="ad_banner_placeholder">Banner Ad Slot (AdMob Adaptive Banner)</string>
-    <string name="ad_native_placeholder">Native Ad Slot (AdMob Native Template)</string>
-
-    <!-- All Pages / Trending -->
-    <string name="all_pages_title">All Pages</string>
-    <string name="sort_label">Sort</string>
-    <string name="sort_top_rated">Top Rated</string>
-    <string name="sort_most_reviewed">Most Reviewed</string>
-    <string name="sort_newest">Newest</string>
-    <string name="sort_az">A–Z</string>
-    <string name="filter_all">All</string>
-    <string name="empty_pages">No pages matched your filters.</string>
+    <!-- Common -->
     <string name="retry">Retry</string>
-
-    <!-- Page Detail -->
-    <string name="detail_no_review_yet">No review yet</string>
-    <string name="detail_reviews_count">%1$d reviews</string>
-    <string name="detail_call">Call</string>
-    <string name="detail_whatsapp">WhatsApp</string>
-    <string name="detail_open_facebook">Open on Facebook</string>
-    <string name="detail_favorite">Favorite</string>
-    <string name="detail_report">Report / Dispute</string>
-    <string name="detail_write_review">Write a Review</string>
-    <string name="detail_rating_breakdown">Rating Breakdown</string>
-    <string name="detail_reviews_title">Customer Reviews</string>
-    <string name="detail_report_dialog_title">Report or Dispute Page</string>
-    <string name="detail_report_reason_hint">Describe the issue (fake info, scam, duplicate, etc.)</string>
-    <string name="detail_report_submit">Submit Report</string>
-    <string name="detail_report_sent">Report submitted for admin review.</string>
-
-    <!-- Review Badges -->
-    <string name="badge_proof_pending">Submitted Proof for Review</string>
-    <string name="badge_verified">Verified Review</string>
-    <string name="badge_unconfirmed">Not Verified / Unconfirmed</string>
-
-    <!-- Submit Page -->
-    <string name="submit_page_title">Submit a Facebook Page</string>
-    <string name="submit_page_name">Page Name *</string>
-    <string name="submit_fb_url">Facebook Page URL *</string>
-    <string name="submit_category">Category *</string>
-    <string name="submit_subcategory">Sub-category *</string>
-    <string name="submit_tags">Tags (comma separated) *</string>
-    <string name="submit_location">Location (optional)</string>
-    <string name="submit_phone">Phone / WhatsApp (optional)</string>
-    <string name="submit_description">Description (optional)</string>
-    <string name="submit_upload_photo">Upload Cover Photo (optional)</string>
-    <string name="submit_check_duplicate">Check URL</string>
-    <string name="submit_duplicate_found">This Facebook page already exists in Social Bazar.</string>
-    <string name="submit_view_existing">View Existing Page</string>
-    <string name="submit_button">Submit for Review</string>
-    <string name="submit_success">Page submitted! You will earn +50 pts once approved.</string>
-
-    <!-- Write Review -->
-    <string name="review_title">Write a Review</string>
-    <string name="review_rating_prompt">Tap to rate</string>
-    <string name="review_comment_hint">Share your honest shopping experience…</string>
-    <string name="review_disclaimer_title">Instant Publish &amp; Responsibility Notice</string>
-    <string name="review_disclaimer_body">Your review will be published immediately. You are solely responsible for the accuracy and honesty of your post. False, defamatory, or fabricated proof submissions may result in point deductions (-10 pts) or account suspension.</string>
-    <string name="review_proof_title">Private Proof Upload (Optional)</string>
-    <string name="review_proof_desc">Screenshots are compressed to WebP (&lt;300 KB) with EXIF metadata stripped and hashed (SHA-256) before private admin-only upload.</string>
-    <string name="review_proof_attach">Attach Screenshot Proof</string>
-    <string name="review_proof_ready">Proof ready: %1$d KB WebP (SHA-256 verified)</string>
-    <string name="review_submit">Publish Review</string>
-    <string name="review_success_proof">Review published with proof pending admin verification (+10 pts now, +15 pts when verified).</string>
-    <string name="review_success_unconfirmed">Review published as Unconfirmed (+5 pts, daily cap applies).</string>
-
-    <!-- Alerts & Favorites -->
-    <string name="alerts_empty">No notifications yet.</string>
-    <string name="favorites_empty">You have no favorite pages yet.</string>
-
-    <!-- Profile & Gamification -->
-    <string name="profile_points">%1$d pts</string>
-    <string name="profile_level">Level %1$d</string>
-    <string name="profile_badges">Badges</string>
-    <string name="badge_trusted_reviewer">Trusted Reviewer</string>
-    <string name="badge_top_contributor">Top Contributor</string>
-    <string name="profile_leaderboard">Monthly Leaderboard Preview</string>
-    <string name="profile_rewarded_ad">Daily Rewarded Ad (+5 pts)</string>
-    <string name="profile_rewarded_ad_status">%1$d / 3 watched today</string>
-    <string name="profile_watch_ad">Watch Ad</string>
-    <string name="profile_ad_limit_reached">Daily Limit Reached</string>
-    <string name="profile_my_submissions">My Submissions</string>
-    <string name="status_pending">Pending</string>
-    <string name="status_approved">Approved</string>
-    <string name="status_rejected">Rejected</string>
-    <string name="profile_language">Language</string>
-    <string name="lang_english">English</string>
-    <string name="lang_bengali">বাংলা (Bengali)</string>
-    <string name="profile_delete_account">Delete Account</string>
-    <string name="delete_confirm_title">Delete Account Permanently?</string>
-    <string name="delete_confirm_body">This permanently removes your login credentials and personal profile data. Existing public reviews will remain anonymized as &quot;Deleted User&quot;.</string>
-    <string name="delete_confirm_button">Delete Permanently</string>
     <string name="cancel">Cancel</string>
-    <string name="close">Close</string>
-    <string name="error_generic">Something went wrong. Please try again.</string>
-    <string name="guest_user">Guest Shopper</string>
+    <string name="clear">Clear</string>
+    <string name="submit">Submit</string>
+    <string name="skip">Skip</string>
+    <string name="next">Next</string>
+    <string name="get_started">Get Started</string>
+    <string name="offline_banner">You are offline. Showing cached data where available.</string>
+    <string name="no_review_yet">No review yet</string>
+
+    <!-- Trust badges -->
+    <string name="badge_verified">Verified Review</string>
+    <string name="badge_proof_submitted">Submitted Proof for Review</string>
+    <string name="badge_unconfirmed">Not Verified / Unconfirmed</string>
+    <string name="badge_sponsored">Sponsored</string>
+    <string name="badge_hot">Hot</string>
 </resources>

@@ -1,340 +1,324 @@
 package com.socialbazar.app.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.socialbazar.app.R
-import com.socialbazar.app.data.model.TaxonomyCatalog
-import com.socialbazar.app.data.repository.AuthRepository
+import com.socialbazar.app.data.model.AppCategories
+import com.socialbazar.app.data.model.DuplicateMatch
 import com.socialbazar.app.data.repository.BazarRepository
-import com.socialbazar.app.ui.theme.BrandOrange
-import com.socialbazar.app.ui.theme.BrandOrangeContainer
-import com.socialbazar.app.ui.theme.BrandTeal
-import com.socialbazar.app.ui.theme.BrandTealContainer
-import com.socialbazar.app.ui.theme.SurfaceBorder
-import com.socialbazar.app.ui.theme.SurfaceOffWhite
-import com.socialbazar.app.ui.theme.SurfaceWhite
-import com.socialbazar.app.util.FacebookUrlNormalizer
-import com.socialbazar.app.util.ImageProofProcessor
+import com.socialbazar.app.ui.components.*
+import com.socialbazar.app.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Full SubmitPageScreen matching the approved prototype:
+ * - Page Name *, Facebook Page URL * (with live O(1) duplicate check)
+ * - Dependent Category * -> Sub-category * dropdowns
+ * - Tags (multi-chip input), Location / Area, Short Description
+ * - NEW Optional Picture / Logo URL field with helper text, gentle URL check, and live Coil preview + monogram fallback
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubmitPageScreen(
-    authRepository: AuthRepository,
-    bazarRepository: BazarRepository,
+    repository: BazarRepository,
     onBack: () -> Unit,
-    onViewExistingPage: (String) -> Unit
+    onViewExistingPage: (String) -> Unit,
+    onSubmitted: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val categoryKeys = remember { AppCategories.SUBCATEGORIES.keys.toList() }
 
     var pageName by remember { mutableStateOf("") }
-    var fbUrl by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(TaxonomyCatalog.categories.first().name) }
-    var subCategory by remember { mutableStateOf(TaxonomyCatalog.categories.first().subCategories.keys.first()) }
-    var tagsText by remember { mutableStateOf("") }
-    var location by remember { mutableStateOf("") }
+    var facebookUrl by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var coverBytes by remember { mutableStateOf<ByteArray?>(null) }
-
+    var whatsapp by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(categoryKeys.first()) }
+    var selectedSubCategory by remember { mutableStateOf(AppCategories.SUBCATEGORIES[selectedCategory]?.first() ?: "General") }
     var catExpanded by remember { mutableStateOf(false) }
     var subExpanded by remember { mutableStateOf(false) }
+    var tagInput by remember { mutableStateOf("") }
+    var tags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var location by remember { mutableStateOf("Dhaka") }
+    var description by remember { mutableStateOf("") }
+    var optionalLogoUrl by remember { mutableStateOf("") }
 
-    var existingPageId by remember { mutableStateOf<String?>(null) }
-    var checkingDuplicate by remember { mutableStateOf(false) }
-    var submitting by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<String?>(null) }
+    var duplicateMatch by remember { mutableStateOf<DuplicateMatch?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val submitSuccessMsg = stringResource(R.string.submit_success)
+    val trimmedLogo = optionalLogoUrl.trim()
+    val logoUrlValid = trimmedLogo.isEmpty() ||
+        trimmedLogo.startsWith("https://", ignoreCase = true) ||
+        trimmedLogo.startsWith("http://", ignoreCase = true)
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                val processed = ImageProofProcessor.processProof(context, uri)
-                coverBytes = processed.webpBytes
-            }
+    // Live O(1) duplicate detection on Facebook URL / Phone
+    LaunchedEffect(facebookUrl, phone) {
+        if (facebookUrl.length < 8 && phone.filter { it.isDigit() }.length < 10) {
+            duplicateMatch = null
+            return@LaunchedEffect
         }
+        delay(400)
+        repository.checkDuplicatePage(facebookUrl, phone)
+            .onSuccess { duplicateMatch = it }
     }
 
-    val subOptions = TaxonomyCatalog.categories
-        .firstOrNull { it.name == category }
-        ?.subCategories?.keys?.toList().orEmpty()
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.submit_page_title)) },
-                navigationIcon = {
-                    TextButton(onClick = onBack) { Text("Back", color = BrandTeal) }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SoftBg)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            OrangeBackButton(onClick = onBack)
+            Text(
+                text = "Submit a Page",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = SlateInk
             )
         }
-    ) { padding ->
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(SurfaceOffWhite)
-                .padding(padding)
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            OutlinedTextField(
-                value = pageName,
-                onValueChange = { pageName = it },
-                label = { Text(stringResource(R.string.submit_page_name)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            OutlinedTextField(
-                value = fbUrl,
-                onValueChange = {
-                    fbUrl = it
-                    existingPageId = null
-                },
-                label = { Text(stringResource(R.string.submit_fb_url)) },
-                supportingText = {
-                    val key = FacebookUrlNormalizer.normalizeToKey(fbUrl)
-                    if (key.isNotEmpty()) Text("Normalized key: $key", color = BrandTeal)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            // O(1) duplicate check button against page_slugs/{normalizedFbKey}
-            OutlinedButton(
-                onClick = {
-                    checkingDuplicate = true
-                    scope.launch {
-                        existingPageId = bazarRepository.checkExistingPageByUrl(fbUrl)
-                        checkingDuplicate = false
+            if (duplicateMatch != null) {
+                val match = duplicateMatch!!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Orange50)
+                        .border(1.dp, Orange300, RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(painterResource(R.drawable.ic_warning), null, tint = Orange700, modifier = Modifier.size(18.dp))
+                        Text("Possible Duplicate Detected", style = MaterialTheme.typography.titleSmall, color = Orange800)
                     }
-                },
-                enabled = FacebookUrlNormalizer.isValidFacebookUrl(fbUrl) && !checkingDuplicate,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                if (checkingDuplicate) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Text(stringResource(R.string.submit_check_duplicate))
+                    Text(
+                        text = "${match.existingPageName} is already listed (matched by ${match.matchedBy}).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateInk
+                    )
+                    OutlinedButton(
+                        onClick = { onViewExistingPage(match.existingPageId) },
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("View Existing Page") }
                 }
             }
 
-            existingPageId?.let { duplicateId ->
-                Surface(
-                    color = BrandOrangeContainer,
-                    border = BorderStroke(1.dp, BrandOrange),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.submit_duplicate_found), color = BrandOrange)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Button(
-                            onClick = { onViewExistingPage(duplicateId) },
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
-                        ) {
-                            Text(stringResource(R.string.submit_view_existing))
+            DraftInputField(value = pageName, onValueChange = { pageName = it }, label = "Page Name *")
+            DraftInputField(value = facebookUrl, onValueChange = { facebookUrl = it }, label = "Facebook Page URL *")
+
+            // Dependent Category -> Sub-category dropdowns
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(InputFill)
+                            .clickable { catExpanded = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text("Category *", style = MaterialTheme.typography.labelSmall, color = SlateMuted)
+                        Text(selectedCategory, style = MaterialTheme.typography.bodySmall, color = SlateInk, maxLines = 1)
+                    }
+                    DropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
+                        categoryKeys.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat) },
+                                onClick = {
+                                    selectedCategory = cat
+                                    selectedSubCategory = AppCategories.SUBCATEGORIES[cat]?.first() ?: "General"
+                                    catExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    val subs = AppCategories.SUBCATEGORIES[selectedCategory] ?: listOf("General")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(InputFill)
+                            .clickable { subExpanded = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text("Sub-category *", style = MaterialTheme.typography.labelSmall, color = SlateMuted)
+                        Text(selectedSubCategory, style = MaterialTheme.typography.bodySmall, color = SlateInk, maxLines = 1)
+                    }
+                    DropdownMenu(expanded = subExpanded, onDismissRequest = { subExpanded = false }) {
+                        subs.forEach { sub ->
+                            DropdownMenuItem(
+                                text = { Text(sub) },
+                                onClick = { selectedSubCategory = sub; subExpanded = false }
+                            )
                         }
                     }
                 }
             }
 
-            // Category Dropdown
-            ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = !catExpanded }) {
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(stringResource(R.string.submit_category)) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
-                )
-                ExposedDropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
-                    TaxonomyCatalog.categories.forEach { node ->
-                        DropdownMenuItem(
-                            text = { Text(node.name) },
-                            onClick = {
-                                category = node.name
-                                subCategory = node.subCategories.keys.firstOrNull().orEmpty()
-                                catExpanded = false
-                            }
-                        )
+            // Multi-chip Tags input
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    DraftInputField(value = tagInput, onValueChange = { tagInput = it }, label = "Tags (tap Add)")
+                }
+                TextButton(onClick = {
+                    val cleaned = tagInput.split(";").map { it.trim() }.filter { it.isNotEmpty() }
+                    if (cleaned.isNotEmpty()) {
+                        tags = (tags + cleaned).distinct()
+                        tagInput = ""
+                    }
+                }) { Text("Add", color = Orange600) }
+            }
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    tags.forEach { tag ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Orange50)
+                                .clickable { tags = tags - tag }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("$tag  x", style = MaterialTheme.typography.labelSmall, color = Orange700)
+                        }
                     }
                 }
             }
 
-            // Sub-category Dropdown
-            ExposedDropdownMenuBox(expanded = subExpanded, onExpandedChange = { subExpanded = !subExpanded }) {
-                OutlinedTextField(
-                    value = subCategory,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(stringResource(R.string.submit_subcategory)) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subExpanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
-                )
-                ExposedDropdownMenu(expanded = subExpanded, onDismissRequest = { subExpanded = false }) {
-                    subOptions.forEach { sub ->
-                        DropdownMenuItem(
-                            text = { Text(sub) },
-                            onClick = {
-                                subCategory = sub
-                                subExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = tagsText,
-                onValueChange = { tagsText = it },
-                label = { Text(stringResource(R.string.submit_tags)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            OutlinedTextField(
-                value = location,
-                onValueChange = { location = it },
-                label = { Text(stringResource(R.string.submit_location)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { phone = it },
-                label = { Text(stringResource(R.string.submit_phone)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            OutlinedTextField(
+            DraftInputField(value = location, onValueChange = { location = it }, label = "Location / Area")
+            DraftInputField(value = phone, onValueChange = { phone = it }, label = "Phone Number (Optional)")
+            DraftInputField(value = whatsapp, onValueChange = { whatsapp = it }, label = "WhatsApp Number (Optional)")
+            DraftInputField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text(stringResource(R.string.submit_description)) },
-                modifier = Modifier.fillMaxWidth(),
+                label = "Short Description",
+                singleLine = false,
                 minLines = 3
             )
 
-            OutlinedButton(
-                onClick = { photoPicker.launch("image/*") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, SurfaceBorder)
-            ) {
-                Icon(painterResource(R.drawable.ic_upload), null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    if (coverBytes != null) "Cover photo attached (${coverBytes!!.size / 1024} KB WebP)"
-                    else stringResource(R.string.submit_upload_photo)
-                )
-            }
-
-            feedback?.let { msg ->
-                Surface(color = BrandTealContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text(msg, modifier = Modifier.padding(12.dp), color = BrandTeal)
+            // NEW Optional Picture / Logo URL field with helper text & live Coil preview
+            DraftInputField(
+                value = optionalLogoUrl,
+                onValueChange = { optionalLogoUrl = it },
+                label = stringResource(R.string.picture_url_label)
+            )
+            Text(
+                text = if (!logoUrlValid) stringResource(R.string.picture_url_invalid) else stringResource(R.string.picture_url_helper),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (!logoUrlValid) DangerRed else SlateMuted,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            if (trimmedLogo.isNotEmpty() && logoUrlValid) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .softElevatedCard(RoundedCornerShape(14.dp), elevation = 4.dp)
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Orange50),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val monogram = pageName.trim().firstOrNull()?.uppercase() ?: "S"
+                        SubcomposeAsyncImage(
+                            model = trimmedLogo,
+                            contentDescription = "Logo preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            error = {
+                                Text(monogram, style = MaterialTheme.typography.titleMedium, color = Orange700, fontWeight = FontWeight.Bold)
+                            },
+                            loading = {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Orange600)
+                            }
+                        )
+                    }
+                    Text(
+                        text = "Live image preview (falls back to monogram if link fails)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateMuted
+                    )
                 }
             }
 
-            val mandatoryValid = pageName.isNotBlank() &&
-                FacebookUrlNormalizer.isValidFacebookUrl(fbUrl) &&
-                tagsText.isNotBlank() &&
-                existingPageId == null
-
-            Button(
-                onClick = {
-                    val uid = authRepository.currentUser?.uid ?: return@Button
-                    submitting = true
-                    scope.launch {
-                        val duplicate = bazarRepository.checkExistingPageByUrl(fbUrl)
-                        if (duplicate != null) {
-                            existingPageId = duplicate
-                            submitting = false
-                            return@launch
-                        }
-                        bazarRepository.submitNewPage(
-                            userId = uid,
-                            pageName = pageName,
-                            facebookUrl = fbUrl,
-                            category = category,
-                            subCategory = subCategory,
-                            tags = tagsText.split(","),
-                            location = location,
-                            phone = phone,
-                            description = description,
-                            coverBytes = coverBytes
-                        ).onSuccess {
-                            feedback = submitSuccessMsg
-                            pageName = ""
-                            fbUrl = ""
-                            tagsText = ""
-                        }.onFailure {
-                            feedback = it.localizedMessage
-                        }
-                        submitting = false
-                    }
-                },
-                enabled = mandatoryValid && !submitting,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
-            ) {
-                if (submitting) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SurfaceWhite, strokeWidth = 2.dp)
-                else Text(stringResource(R.string.submit_button))
+            if (errorMessage != null) {
+                Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = DangerRed)
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            OrangeGlowButton(
+                text = "Submit Page for Review",
+                isLoading = isSubmitting,
+                onClick = {
+                    errorMessage = null
+                    if (pageName.isBlank() || facebookUrl.isBlank()) {
+                        errorMessage = "Page name and Facebook URL are required."
+                        return@OrangeGlowButton
+                    }
+                    if (!logoUrlValid) {
+                        errorMessage = "Please enter a valid https:// or http:// image URL, or leave it blank."
+                        return@OrangeGlowButton
+                    }
+                    isSubmitting = true
+                    scope.launch {
+                        repository.submitNewPage(
+                            name = pageName,
+                            facebookUrl = facebookUrl,
+                            phone = phone,
+                            whatsapp = whatsapp,
+                            categoryPath = listOf(selectedCategory, selectedSubCategory),
+                            tags = tags,
+                            location = location,
+                            description = description,
+                            optionalLogoUrl = trimmedLogo
+                        )
+                            .onSuccess { isSubmitting = false; onSubmitted() }
+                            .onFailure { isSubmitting = false; errorMessage = it.localizedMessage ?: "Submission failed." }
+                    }
+                }
+            )
         }
     }
 }

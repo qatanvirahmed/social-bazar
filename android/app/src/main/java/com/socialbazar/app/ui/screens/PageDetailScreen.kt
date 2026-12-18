@@ -1,48 +1,16 @@
 package com.socialbazar.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,343 +18,353 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.socialbazar.app.R
+import com.socialbazar.app.data.model.BazarPage
 import com.socialbazar.app.data.model.Review
-import com.socialbazar.app.data.model.ShopPage
-import com.socialbazar.app.data.repository.AuthRepository
 import com.socialbazar.app.data.repository.BazarRepository
-import com.socialbazar.app.ui.components.RatingSummaryLabel
-import com.socialbazar.app.ui.components.TagPill
-import com.socialbazar.app.ui.components.VerificationBadgeChip
-import com.socialbazar.app.ui.theme.BrandOrange
-import com.socialbazar.app.ui.theme.BrandOrangeContainer
-import com.socialbazar.app.ui.theme.BrandTeal
-import com.socialbazar.app.ui.theme.StatusDanger
-import com.socialbazar.app.ui.theme.SurfaceBorder
-import com.socialbazar.app.ui.theme.SurfaceOffWhite
-import com.socialbazar.app.ui.theme.SurfaceWhite
-import com.socialbazar.app.ui.theme.TextMuted
-import com.socialbazar.app.util.FacebookUrlNormalizer
+import com.socialbazar.app.ui.components.*
+import com.socialbazar.app.ui.theme.*
 import kotlinx.coroutines.launch
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PageDetailScreen(
     pageId: String,
-    authRepository: AuthRepository,
-    bazarRepository: BazarRepository,
+    repository: BazarRepository,
     onBack: () -> Unit,
     onWriteReview: (String) -> Unit,
     onRequireLogin: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    var page by remember { mutableStateOf<ShopPage?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf<BazarPage?>(null) }
     var reviews by remember { mutableStateOf<List<Review>>(emptyList()) }
-    var isFav by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
-    var showReportDialog by remember { mutableStateOf(false) }
-    var reportReason by remember { mutableStateOf("") }
-    var reportNotice by remember { mutableStateOf<String?>(null) }
+    var isFavorite by remember { mutableStateOf(false) }
+    var showDisputeSheet by remember { mutableStateOf(false) }
+    var disputeReason by remember { mutableStateOf("Fake or misleading listing") }
+    var disputeDetails by remember { mutableStateOf("") }
+    var disputeStatus by remember { mutableStateOf<String?>(null) }
 
-    val reportSentText = stringResource(R.string.detail_report_sent)
-
-    LaunchedEffect(pageId) {
-        page = bazarRepository.getPageDetail(pageId)
-        reviews = bazarRepository.getReviewsForPage(pageId)
-        authRepository.currentUser?.uid?.let { uid ->
-            isFav = bazarRepository.isFavorite(uid, pageId)
-        }
-        loading = false
-    }
-
-    if (showReportDialog) {
-        AlertDialog(
-            onDismissRequest = { showReportDialog = false },
-            title = { Text(stringResource(R.string.detail_report_dialog_title)) },
-            text = {
-                OutlinedTextField(
-                    value = reportReason,
-                    onValueChange = { reportReason = it },
-                    placeholder = { Text(stringResource(R.string.detail_report_reason_hint)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val uid = authRepository.currentUser?.uid ?: return@Button
-                        showReportDialog = false
-                        scope.launch {
-                            bazarRepository.submitReport(uid, pageId, reportReason)
-                            reportReason = ""
-                            reportNotice = reportSentText
-                        }
-                    },
-                    enabled = reportReason.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusDanger)
-                ) {
-                    Text(stringResource(R.string.detail_report_submit))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReportDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+    fun load() {
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            val detailResult = repository.fetchPageDetail(pageId)
+            detailResult.onSuccess { p ->
+                page = p
+                launch { repository.observePageReviews(pageId).collect { res -> res.onSuccess { reviews = it } } }
+                isLoading = false
+            }.onFailure {
+                errorMessage = it.localizedMessage ?: "Failed to load page details."
+                isLoading = false
             }
-        )
+        }
     }
+
+    LaunchedEffect(pageId) { load() }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(page?.name ?: stringResource(R.string.app_name), maxLines = 1) },
+                title = { Text(page?.name ?: "Page Detail", maxLines = 1) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) { Text("Back", color = BrandTeal) }
+                    IconButton(onClick = onBack) {
+                        Icon(painter = painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                    }
                 },
                 actions = {
                     IconButton(onClick = {
-                        val uid = authRepository.currentUser?.uid
-                        val currentPage = page
-                        if (uid == null) {
-                            onRequireLogin()
-                        } else if (currentPage != null) {
-                            scope.launch {
-                                bazarRepository.toggleFavorite(uid, currentPage, isFav)
-                                isFav = !isFav
-                            }
+                        if (repository.isGuest()) onRequireLogin()
+                        else {
+                            val next = !isFavorite
+                            isFavorite = next
+                            scope.launch { repository.toggleFavorite(pageId, next) }
                         }
                     }) {
                         Icon(
-                            painter = painterResource(
-                                if (isFav) R.drawable.ic_favorite_filled else R.drawable.ic_favorite_border
-                            ),
-                            contentDescription = stringResource(R.string.detail_favorite),
-                            tint = if (isFav) BrandOrange else MaterialTheme.colorScheme.onSurface
+                            painter = painterResource(if (isFavorite) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline),
+                            contentDescription = "Favorite",
+                            tint = if (isFavorite) Orange600 else MaterialTheme.colorScheme.onSurface
                         )
                     }
                     IconButton(onClick = {
-                        if (authRepository.isSignedIn) showReportDialog = true else onRequireLogin()
+                        if (repository.isGuest()) onRequireLogin()
+                        else showDisputeSheet = true
                     }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_report),
-                            contentDescription = stringResource(R.string.detail_report),
-                            tint = StatusDanger
-                        )
+                        Icon(painter = painterResource(R.drawable.ic_flag), contentDescription = "Dispute")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceWhite)
+                }
             )
+        },
+        bottomBar = {
+            val p = page
+            if (p != null) {
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 0.dp) {
+                    Column {
+                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (p.phone.isNotBlank()) {
+                                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${p.phone}")))
+                                    }
+                                },
+                                enabled = p.phone.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_phone), null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Call")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val digits = p.whatsapp.filter { it.isDigit() }
+                                    if (digits.isNotEmpty()) {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")))
+                                    }
+                                },
+                                enabled = p.whatsapp.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_whatsapp), null, Modifier.size(16.dp), tint = Teal700)
+                                Spacer(Modifier.width(6.dp))
+                                Text("WhatsApp")
+                            }
+                            Button(
+                                onClick = {
+                                    if (p.facebookUrl.isNotBlank()) {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.facebookUrl)))
+                                    }
+                                },
+                                enabled = p.facebookUrl.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_facebook), null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Facebook")
+                            }
+                        }
+                    }
+                }
+            }
         }
     ) { padding ->
-        if (loading) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandOrange)
-            }
-            return@Scaffold
-        }
-
-        val currentPage = page ?: ShopPage(id = pageId, name = "Shop Page")
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(SurfaceOffWhite)
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            reportNotice?.let { msg ->
-                item {
-                    Surface(
-                        color = BrandOrangeContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            when {
+                isLoading -> PageDetailShimmer()
+                errorMessage != null -> ErrorStateView(
+                    title = "Could not load page",
+                    message = errorMessage ?: "Network error.",
+                    onRetry = { load() }
+                )
+                page != null -> {
+                    val p = page!!
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text(msg, modifier = Modifier.padding(12.dp), color = BrandOrange)
-                    }
-                }
-            }
-
-            // Hero Card (Always opens in-app — never straight to Facebook)
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceWhite,
-                    border = BorderStroke(1.dp, SurfaceBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        if (currentPage.coverImageUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = currentPage.coverImageUrl,
-                                contentDescription = currentPage.name,
+                        item {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(180.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SurfaceOffWhite),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                        }
-
-                        Text(currentPage.name, style = MaterialTheme.typography.headlineMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = listOfNotNull(
-                                currentPage.category.takeIf { it.isNotBlank() },
-                                currentPage.subCategory.takeIf { it.isNotBlank() }
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = BrandTeal,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Explicit "No review yet" state when reviewCount == 0 (never "0.0")
-                        RatingSummaryLabel(
-                            weightedRating = currentPage.weightedRating,
-                            reviewCount = currentPage.reviewCount
-                        )
-
-                        if (currentPage.tags.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .height(190.dp)
+                                    .background(Orange50)
                             ) {
-                                currentPage.tags.forEach { TagPill(it) }
-                            }
-                        }
-
-                        if (currentPage.description.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(currentPage.description, style = MaterialTheme.typography.bodyLarge)
-                        }
-
-                        if (currentPage.location.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(currentPage.location, style = MaterialTheme.typography.bodyMedium, color = TextMuted)
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Quick Actions: Call, WhatsApp, Open on Facebook (deep link w/ browser fallback)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (currentPage.phone.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = { FacebookUrlNormalizer.dialPhone(context, currentPage.phone) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(painterResource(R.drawable.ic_phone), null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.detail_call))
-                                }
-                            }
-                            val waNumber = currentPage.whatsapp.ifBlank { currentPage.phone }
-                            if (waNumber.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = { FacebookUrlNormalizer.openWhatsApp(context, waNumber) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(painterResource(R.drawable.ic_whatsapp), null, modifier = Modifier.size(16.dp), tint = BrandTeal)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.detail_whatsapp), color = BrandTeal)
-                                }
-                            }
-                        }
-
-                        if (currentPage.facebookUrl.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { FacebookUrlNormalizer.openFacebookPage(context, currentPage.facebookUrl) },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(painterResource(R.drawable.ic_facebook), null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.detail_open_facebook))
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = { onWriteReview(currentPage.name) },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
-                        ) {
-                            Text(stringResource(R.string.detail_write_review))
-                        }
-                    }
-                }
-            }
-
-            // Rating breakdown
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = SurfaceWhite,
-                    border = BorderStroke(1.dp, SurfaceBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.detail_rating_breakdown), style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        if (!currentPage.hasReviews) {
-                            Text(
-                                text = stringResource(R.string.detail_no_review_yet),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextMuted
-                            )
-                        } else {
-                            (5 downTo 1).forEach { star ->
-                                val count = currentPage.ratingDistribution[star.toString()] ?: 0
-                                val fraction = if (currentPage.reviewCount > 0) count.toFloat() / currentPage.reviewCount else 0f
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(vertical = 3.dp)
-                                ) {
-                                    Text("$star", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(16.dp))
-                                    Icon(painterResource(R.drawable.ic_star_filled), null, modifier = Modifier.size(14.dp), tint = BrandOrange)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    LinearProgressIndicator(
-                                        progress = { fraction },
-                                        modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)),
-                                        color = BrandOrange,
-                                        trackColor = SurfaceOffWhite
+                                if (p.coverImageUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = p.coverImageUrl,
+                                        contentDescription = p.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("$count", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(24.dp))
+                                } else {
+                                    Icon(
+                                        painterResource(R.drawable.ic_social_bazar_logo),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(64.dp).align(Alignment.Center)
+                                    )
                                 }
+                                if (p.isSponsored) {
+                                    SponsoredPill(modifier = Modifier.align(Alignment.TopEnd).padding(12.dp))
+                                }
+                            }
+                        }
+
+                        item {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(p.name, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                                    if (p.hasReviews) TrustBadgePill(p.trustStatus)
+                                }
+                                MicroCategoryChip(label = p.categoryBreadcrumb)
+                                if (p.description.isNotBlank()) {
+                                    Text(p.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+
+                        // Rating Breakdown Histogram
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (p.hasReviews) {
+                                        Column {
+                                            Text(
+                                                text = String.format(Locale.US, "%.1f", p.averageRating),
+                                                style = MaterialTheme.typography.displaySmall.tabular(),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${p.reviewCount} reviews",
+                                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    } else {
+                                        Column {
+                                            Text(
+                                                text = stringResource(R.string.no_review_yet),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Be the first buyer to share feedback",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (repository.isGuest()) onRequireLogin()
+                                            else onWriteReview(p.id)
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Write Review")
+                                    }
+                                }
+                                if (p.hasReviews) {
+                                    (5 downTo 1).forEach { star ->
+                                        val count = p.ratingBreakdown[star] ?: 0
+                                        val fraction = if (p.reviewCount > 0) count.toFloat() / p.reviewCount.toFloat() else 0f
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text("$star", style = MaterialTheme.typography.labelSmall.tabular(), modifier = Modifier.width(12.dp))
+                                            LinearProgressIndicator(
+                                                progress = { fraction },
+                                                modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                                color = Orange600,
+                                                trackColor = SlateSurfaceVariant
+                                            )
+                                            Text("$count", style = MaterialTheme.typography.labelSmall.tabular(), modifier = Modifier.width(24.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Text(
+                                text = "Reviews",
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+
+                        if (reviews.isEmpty()) {
+                            item {
+                                EmptyStateView(
+                                    illustration = EmptyIllustration.REVIEWS,
+                                    title = "No reviews yet",
+                                    subtitle = "Have you ordered from this page? Share an honest review to help others."
+                                )
+                            }
+                        } else {
+                            items(reviews, key = { it.id }) { review ->
+                                ReviewCardItem(
+                                    review = review,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
 
-            item {
-                Text(stringResource(R.string.detail_reviews_title), style = MaterialTheme.typography.titleLarge)
-            }
-
-            if (reviews.isEmpty()) {
-                item {
-                    Text(stringResource(R.string.detail_no_review_yet), color = TextMuted)
+    if (showDisputeSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showDisputeSheet = false },
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Report / Dispute Page", style = MaterialTheme.typography.headlineSmall)
+                listOf("Fake or misleading listing", "Duplicate page", "Incorrect contact details", "Suspicious activity").forEach { reason ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = disputeReason == reason, onClick = { disputeReason = reason })
+                        Text(reason, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
-            } else {
-                items(reviews, key = { it.id }) { review ->
-                    ReviewCard(review = review)
+                OutlinedTextField(
+                    value = disputeDetails,
+                    onValueChange = { disputeDetails = it },
+                    label = { Text("Additional details") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (disputeStatus != null) {
+                    Text(disputeStatus ?: "", style = MaterialTheme.typography.bodySmall, color = Teal700)
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            repository.submitDispute(pageId, disputeReason, disputeDetails)
+                                .onSuccess { disputeStatus = "Dispute submitted for moderator review." }
+                                .onFailure { disputeStatus = it.localizedMessage ?: "Failed to submit dispute." }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Submit Dispute")
                 }
             }
         }
@@ -394,37 +372,45 @@ fun PageDetailScreen(
 }
 
 @Composable
-private fun ReviewCard(review: Review) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = SurfaceWhite,
-        border = BorderStroke(1.dp, SurfaceBorder),
-        modifier = Modifier.fillMaxWidth()
+private fun ReviewCardItem(review: Review, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(review.userName, style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    repeat(5) { idx ->
-                        Icon(
-                            painter = painterResource(
-                                if (idx < review.rating) R.drawable.ic_star_filled else R.drawable.ic_star_outline
-                            ),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = if (idx < review.rating) BrandOrange else TextMuted
-                        )
-                    }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier.size(32.dp).clip(CircleShape).background(Teal50),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(review.authorName.firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelMedium, color = Teal700)
+                }
+                Column {
+                    Text(review.authorName, style = MaterialTheme.typography.titleSmall)
+                    Text("Level ${review.authorLevel}", style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            VerificationBadgeChip(badge = review.verificationStatus)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(review.comment, style = MaterialTheme.typography.bodyLarge)
+            TrustBadgePill(review.trustStatus)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(5) { idx ->
+                Icon(
+                    painter = painterResource(if (idx < review.rating) R.drawable.ic_star_filled else R.drawable.ic_star_outline),
+                    contentDescription = null,
+                    tint = if (idx < review.rating) Orange600 else SlateSubtle,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Text(review.comment, style = MaterialTheme.typography.bodyMedium)
     }
 }

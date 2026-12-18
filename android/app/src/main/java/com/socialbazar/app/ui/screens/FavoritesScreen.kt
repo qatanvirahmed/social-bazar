@@ -1,96 +1,148 @@
 package com.socialbazar.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.socialbazar.app.R
-import com.socialbazar.app.data.model.ShopPage
-import com.socialbazar.app.data.repository.AuthRepository
+import com.socialbazar.app.data.model.BazarPage
 import com.socialbazar.app.data.repository.BazarRepository
-import com.socialbazar.app.ui.components.PageCard
-import com.socialbazar.app.ui.theme.BrandOrange
-import com.socialbazar.app.ui.theme.SurfaceOffWhite
-import com.socialbazar.app.ui.theme.SurfaceWhite
-import com.socialbazar.app.ui.theme.TextMuted
+import com.socialbazar.app.ui.components.*
+import com.socialbazar.app.ui.theme.*
+import kotlinx.coroutines.launch
 
+/**
+ * Favorite screen matched faithfully to 1000080952.jpg (Card view) & 1000080953.jpg (List view).
+ */
 @Composable
 fun FavoritesScreen(
-    authRepository: AuthRepository,
-    bazarRepository: BazarRepository,
-    onPageClick: (String) -> Unit,
+    repository: BazarRepository,
+    onOpenPageDetail: (String) -> Unit,
+    onExplorePages: () -> Unit,
     onRequireLogin: () -> Unit
 ) {
-    val uid = authRepository.currentUser?.uid
-    var favorites by remember { mutableStateOf<List<ShopPage>>(emptyList()) }
-    var loading by remember { mutableStateOf(uid != null) }
+    val scope = rememberCoroutineScope()
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var favorites by remember { mutableStateOf<List<BazarPage>>(emptyList()) }
+    var isCardView by remember { mutableStateOf(true) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val categories = remember { listOf("All", "Restaurants", "Fashion", "Kids", "Gadgets", "Beauty") }
 
-    LaunchedEffect(uid) {
-        if (uid != null) {
-            favorites = bazarRepository.fetchFavorites(uid)
-            loading = false
+    fun load() {
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            repository.fetchFavorites()
+                .onSuccess { favorites = it; isLoading = false }
+                .onFailure { errorMessage = it.localizedMessage ?: "Failed to load favorites."; isLoading = false }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!repository.isGuest()) load() else isLoading = false
+    }
+
+    val filtered = remember(favorites, selectedCategory) {
+        if (selectedCategory == "All") favorites
+        else favorites.filter { it.categoryBreadcrumb.lowercase().contains(selectedCategory.lowercase()) }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SurfaceOffWhite)
+            .background(SoftBg)
+            .statusBarsPadding()
     ) {
-        Text(
-            text = stringResource(R.string.nav_favorites),
-            style = MaterialTheme.typography.headlineMedium,
+        // Title + Card/List view toggle icon in top right
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceWhite)
-                .padding(16.dp)
-        )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Favorite",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = SlateInk
+            )
+            Icon(
+                painter = painterResource(if (isCardView) R.drawable.ic_view_card else R.drawable.ic_view_grid),
+                contentDescription = "Toggle Card or List view",
+                tint = Orange600,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clickable { isCardView = !isCardView }
+            )
+        }
 
-        if (uid == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                    Text(stringResource(R.string.auth_required_desc), color = TextMuted)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(onClick = onRequireLogin) { Text(stringResource(R.string.auth_sign_in)) }
-                }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 12.dp)
+        ) {
+            items(categories) { cat ->
+                CategoryIconChip(
+                    label = cat,
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat }
+                )
             }
-        } else if (loading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandOrange)
-            }
-        } else if (favorites.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.favorites_empty), color = TextMuted)
-            }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        }
+
+        when {
+            repository.isGuest() -> EmptyStateView(
+                illustration = EmptyIllustration.FAVORITES,
+                title = "Sign in to save favorites",
+                subtitle = "Keep your favorite social shops synced across devices.",
+                actionLabel = "Login",
+                onAction = onRequireLogin
+            )
+            isLoading -> AllPagesRowShimmer(count = 4)
+            errorMessage != null -> ErrorStateView(
+                title = "Could not load favorites",
+                message = errorMessage ?: "Network error.",
+                onRetry = { load() }
+            )
+            filtered.isEmpty() -> EmptyStateView(
+                illustration = EmptyIllustration.FAVORITES,
+                title = "No favorites yet",
+                subtitle = "Tap the heart on any page to save it here.",
+                actionLabel = "Explore Pages",
+                onAction = onExplorePages
+            )
+            else -> LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(favorites, key = { it.id }) { page ->
-                    PageCard(page = page, onClick = { onPageClick(page.id) })
+                items(filtered, key = { it.id }) { page ->
+                    if (isCardView) {
+                        DraftRichFeedCard(
+                            page = page,
+                            isFavorite = true,
+                            onClick = { onOpenPageDetail(page.id) },
+                            onFavoriteClick = {
+                                favorites = favorites.filterNot { it.id == page.id }
+                                scope.launch { repository.toggleFavorite(page.id, false) }
+                            }
+                        )
+                    } else {
+                        DraftRecommendedRow(
+                            page = page,
+                            onClick = { onOpenPageDetail(page.id) }
+                        )
+                    }
                 }
             }
         }

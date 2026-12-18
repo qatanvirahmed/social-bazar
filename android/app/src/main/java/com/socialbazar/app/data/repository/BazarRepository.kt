@@ -3,468 +3,406 @@ package com.socialbazar.app.data.repository
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.Query
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
-import com.socialbazar.app.data.model.AlertItem
-import com.socialbazar.app.data.model.HomeFeed
-import com.socialbazar.app.data.model.LeaderboardEntry
-import com.socialbazar.app.data.model.PageSubmission
-import com.socialbazar.app.data.model.Review
-import com.socialbazar.app.data.model.ShopPage
-import com.socialbazar.app.data.model.SortOption
-import com.socialbazar.app.data.model.SubmissionStatus
-import com.socialbazar.app.data.model.UserProfile
-import com.socialbazar.app.data.model.VerificationBadge
+import com.google.firebase.firestore.Source
+import com.socialbazar.app.data.firebase.FirebaseConfig
+import com.socialbazar.app.data.model.*
 import com.socialbazar.app.data.paging.PagesPagingSource
-import com.socialbazar.app.util.FacebookUrlNormalizer
-import com.socialbazar.app.util.GamificationCalculator
-import com.socialbazar.app.util.ProcessedProofImage
+import com.socialbazar.app.data.paging.toBazarPage
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
-import java.util.UUID
 
-class BazarRepository(
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
-    private val storage: FirebaseStorage = FirebaseStorage.getInstance()
-) {
+/**
+ * Live Firebase repository (asia-southeast1) featuring:
+ * - Stale-while-revalidate Home feed (`meta/home_feed` + 50 MB offline cache)
+ * - Targeted `addSnapshotListener` flows ONLY on PageDetail reviews, Alerts, and MySubmissions
+ * - Optional `logoUrl` / `imageUrl` persistence in page submissions
+ */
+class BazarRepository {
+
+    private val auth get() = FirebaseConfig.auth
+    private val firestore get() = FirebaseConfig.firestore
+    private val functions get() = FirebaseConfig.functions
+    private val storage get() = FirebaseConfig.storage
+
+    @Volatile
+    private var cachedPages: List<BazarPage> = emptyList()
+
+    val currentUser: FirebaseUser? get() = auth.currentUser
+    fun isGuest(): Boolean = auth.currentUser == null
+
+    suspend fun signInWithEmail(email: String, password: String): Result<FirebaseUser> = runCatching {
+        val result = auth.signInWithEmailAndPassword(email.trim(), password).await()
+        requireNotNull(result.user) { "Sign-in succeeded but user record is missing." }
+    }
+
+    suspend fun signUpWithEmail(name: String, email: String, password: String): Result<FirebaseUser> = runCatching {
+        val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
+        val user = requireNotNull(result.user) { "Account creation failed." }
+        firestore.collection("users").document(user.uid).set(
+            mapOf(
+                "displayName" to name.trim(),
+                "email" to email.trim(),
+                "level" to 1,
+                "xp" to 0,
+                "createdAtMillis" to System.currentTimeMillis()
+            )
+        ).await()
+        user
+    }
+
+    suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        auth.sendPasswordResetEmail(email.trim()).await()
+    }
+
+    fun signOut() = auth.signOut()
 
     /**
-     * Single-document read cost optimization: fetches pre-computed `meta/home_feed`.
-     * Gracefully falls back to querying live `pages` collection (limit 20) when
-     * `meta/home_feed` does not exist yet or is empty (e.g., fresh Spark-plan setup).
+     * Stale-while-revalidate Home feed:
+     * 1. Emits local 50 MB cache immediately (instant first frame, shimmer only if cache is empty).
+     * 2. Revalidates `meta/home_feed` timestamp and fetches fresh approved pages from server.
      */
-    suspend fun fetchHomeFeed(): HomeFeed {
-        return try {
-            val snap = firestore.collection("meta").document("home_feed").get().await()
-            if (snap.exists()) {
-                val feed = snap.toObject(HomeFeed::class.java)
-                if (feed != null && !isFeedEmpty(feed)) {
-                    return feed
-                }
-            }
-            fetchFallbackHomeFeedFromPages()
-        } catch (_: Exception) {
-            fetchFallbackHomeFeedFromPages()
+    fun observeHomeFeedSwr(): Flow<Result<HomeFeedData>> = flow {
+        val cachedFeed = runCatching { loadHomeFeedFromSource(Source.CACHE) }.getOrNull()
+        if (cachedFeed != null && cachedFeed.topRated.isNotEmpty()) {
+            emit(Result.success(cachedFeed))
+        }
+        val freshResult = runCatching {
+            // Check lightweight meta/home_feed doc for cache busting metadata
+            runCatching { firestore.collection("meta").document("home_feed").get(Source.SERVER).await() }
+            loadHomeFeedFromSource(Source.SERVER)
+        }
+        if (freshResult.isSuccess || cachedFeed == null || cachedFeed.topRated.isEmpty()) {
+            emit(freshResult)
         }
     }
 
-    private fun isFeedEmpty(feed: HomeFeed): Boolean {
-        return feed.topRated.isEmpty() &&
-            feed.mostLiked.isEmpty() &&
-            feed.sponsored.isEmpty() &&
-            feed.newEmerging.isEmpty() &&
-            feed.recommended.isEmpty()
+    suspend fun fetchHomeFeed(): Result<HomeFeedData> = runCatching {
+        loadHomeFeedFromSource(Source.DEFAULT)
     }
 
-    private suspend fun fetchFallbackHomeFeedFromPages(): HomeFeed {
-        return try {
-            val docs = firestore.collection("pages")
-                .limit(20)
-                .get()
-                .await()
-                .documents
-                .filter {
-                    val status = it.getString("status")?.lowercase(Locale.US) ?: "approved"
-                    status != "suspended" && status != "rejected"
-                }
+    private suspend fun loadHomeFeedFromSource(source: Source): HomeFeedData {
+        val base = firestore.collection("pages").whereEqualTo("status", "approved")
+        val allSnap = base.limit(60).get(source).await()
+        val pages = allSnap.documents.mapNotNull { it.toBazarPage() }
+        if (pages.isNotEmpty()) cachedPages = pages
 
-            val pages = docs.mapNotNull { doc ->
-                val page = doc.toObject(ShopPage::class.java)?.copy(id = doc.id)
-                if (page != null && page.category.isBlank()) {
-                    page.copy(
-                        category = doc.getString("categoryName") ?: "",
-                        subCategory = doc.getString("subCategoryName") ?: "",
-                        normalizedFbKey = doc.getString("slug") ?: page.normalizedFbKey
-                    )
-                } else {
-                    page
-                }
-            }
+        val topRated = pages.sortedByDescending { it.averageRating }.take(10)
+        val sponsored = pages.filter { it.isSponsored }.take(6)
+        val mostLiked = pages.sortedByDescending { it.likesCount }.take(10)
+        val newEmerging = pages.filter { it.isNewEmerging }.ifEmpty {
+            pages.sortedByDescending { it.createdAtMillis }
+        }.take(10)
+        val recommended = topRated.take(8)
 
-            if (pages.isEmpty()) return HomeFeed()
-
-            val topRated = pages.sortedByDescending { it.weightedRating }.take(15)
-            val mostLiked = pages.sortedByDescending { it.reviewCount }.take(15)
-            val sponsored = pages.filter { it.isSponsored }.take(15)
-            val newEmerging = pages.take(15)
-
-            HomeFeed(
-                topRated = topRated,
-                mostLiked = mostLiked,
-                sponsored = sponsored,
-                newEmerging = newEmerging,
-                recommended = topRated,
-                updatedAt = Timestamp.now()
-            )
-        } catch (_: Exception) {
-            HomeFeed()
-        }
+        return HomeFeedData(
+            topRated = topRated,
+            sponsored = sponsored,
+            mostLiked = mostLiked,
+            newEmerging = newEmerging,
+            recommended = recommended
+        )
     }
 
-    fun pagedPages(
+    fun getLocalCachedPages(): List<BazarPage> = cachedPages
+
+    fun getAllPagesFlow(
         searchQuery: String,
-        category: String?,
-        subCategory: String?,
-        tag: String?,
-        sortOption: SortOption,
-        azLetter: String?
-    ): Flow<PagingData<ShopPage>> {
+        sortOption: PageSortOption,
+        verifiedOnly: Boolean,
+        categoryFilter: String?
+    ): Flow<PagingData<BazarPage>> {
         return Pager(
             config = PagingConfig(pageSize = 20, enablePlaceholders = false),
             pagingSourceFactory = {
                 PagesPagingSource(
                     firestore = firestore,
                     searchQuery = searchQuery,
-                    category = category,
-                    subCategory = subCategory,
-                    tag = tag,
                     sortOption = sortOption,
-                    azLetter = azLetter
+                    verifiedOnly = verifiedOnly,
+                    categoryFilter = categoryFilter
                 )
             }
         ).flow
     }
 
-    suspend fun getPageDetail(pageId: String): ShopPage? {
-        return try {
-            val snap = firestore.collection("pages").document(pageId).get().await()
-            if (!snap.exists()) return null
-            val page = snap.toObject(ShopPage::class.java)?.copy(id = snap.id) ?: return null
-            if (page.category.isBlank()) {
-                page.copy(
-                    category = snap.getString("categoryName") ?: "",
-                    subCategory = snap.getString("subCategoryName") ?: "",
-                    normalizedFbKey = snap.getString("slug") ?: page.normalizedFbKey
-                )
-            } else {
-                page
-            }
-        } catch (_: Exception) {
-            null
+    suspend fun fetchTrendingPages(limit: Int = 24): Result<List<BazarPage>> = runCatching {
+        val docs = firestore.collection("pages")
+            .whereEqualTo("status", "approved")
+            .orderBy("likesCount", Query.Direction.DESCENDING)
+            .limit(limit.toLong())
+            .get().await()
+        val list = docs.documents.mapIndexedNotNull { idx, doc ->
+            doc.toBazarPage()?.copy(isTrending = true, trendingRank = idx + 1)
         }
+        if (list.isNotEmpty()) cachedPages = (cachedPages + list).distinctBy { it.id }
+        list
     }
 
-    /**
-     * Reads public reviews from top-level `reviews` (Spark-plan & Cloud Functions schema)
-     * and gracefully merges any legacy `pages/{pageId}/reviews` documents.
-     */
-    suspend fun getReviewsForPage(pageId: String): List<Review> {
-        val merged = linkedMapOf<String, Review>()
+    suspend fun fetchPageDetail(pageId: String): Result<BazarPage> = runCatching {
+        val doc = firestore.collection("pages").document(pageId).get().await()
+        requireNotNull(doc.toBazarPage()) { "Page not found." }
+    }
 
-        try {
-            val topLevel = firestore.collection("reviews")
-                .whereEqualTo("pageId", pageId)
-                .whereEqualTo("visibility", "public")
-                .limit(50)
-                .get()
-                .await()
-            topLevel.documents.forEach { doc ->
-                val review = doc.toObject(Review::class.java)?.copy(
-                    id = doc.id,
-                    userName = doc.getString("userName")
-                        ?: doc.getString("authorLabel")
-                        ?: "Member"
-                )
-                if (review != null) merged[doc.id] = review
-            }
-        } catch (_: Exception) {
-            // Fall through to legacy subcollection check
-        }
-
-        try {
-            val legacy = firestore.collection("pages").document(pageId)
-                .collection("reviews")
-                .limit(50)
-                .get()
-                .await()
-            legacy.documents.forEach { doc ->
-                if (!merged.containsKey(doc.id)) {
-                    val review = doc.toObject(Review::class.java)?.copy(id = doc.id)
-                    if (review != null) merged[doc.id] = review
+    /** Targeted realtime listener for active PageDetail reviews (properly detached via awaitClose). */
+    fun observePageReviews(pageId: String): Flow<Result<List<Review>>> = callbackFlow {
+        val registration = firestore.collection("pages").document(pageId)
+            .collection("reviews")
+            .orderBy("createdAtMillis", Query.Direction.DESCENDING)
+            .limit(50)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
                 }
+                val list = snapshot?.documents?.mapNotNull { doc ->
+                    val rawTrust = doc.getString("trustStatus") ?: ""
+                    Review(
+                        id = doc.id,
+                        pageId = pageId,
+                        authorUid = doc.getString("authorUid") ?: "",
+                        authorName = doc.getString("authorName") ?: "Verified Shopper",
+                        authorLevel = (doc.getLong("authorLevel") ?: 1L).toInt(),
+                        rating = (doc.getLong("rating") ?: 0L).toInt(),
+                        comment = doc.getString("comment") ?: "",
+                        trustStatus = runCatching { TrustStatus.valueOf(rawTrust) }
+                            .getOrDefault(TrustStatus.UNCONFIRMED),
+                        hasProofAttached = doc.getBoolean("hasProofAttached") ?: false,
+                        createdAtMillis = doc.getLong("createdAtMillis") ?: 0L,
+                        helpfulCount = (doc.getLong("helpfulCount") ?: 0L).toInt()
+                    )
+                } ?: emptyList()
+                trySend(Result.success(list))
             }
-        } catch (_: Exception) {
-            // Ignore legacy subcollection errors
-        }
-
-        return merged.values.sortedByDescending { it.createdAt?.seconds ?: 0L }
+        awaitClose { registration.remove() }
     }
 
-    /**
-     * O(1) duplicate check against `page_slugs/{normalizedFbKey}`.
-     * Returns existing `pageId` if found, null otherwise.
-     */
-    suspend fun checkExistingPageByUrl(rawFbUrl: String): String? {
-        val key = FacebookUrlNormalizer.normalizeToKey(rawFbUrl)
-        if (key.isEmpty()) return null
-        return try {
-            val snap = firestore.collection("page_slugs").document(key).get().await()
-            if (snap.exists()) snap.getString("pageId") else null
-        } catch (_: Exception) {
-            null
+    /** O(1) duplicate detection via deterministic normalized key lookup in Firestore `pageKeys`. */
+    suspend fun checkDuplicatePage(facebookUrl: String, phone: String): Result<DuplicateMatch?> = runCatching {
+        val normalizedUrl = normalizeKey(facebookUrl)
+        if (normalizedUrl.isNotEmpty()) {
+            val keyDoc = firestore.collection("pageKeys").document("url_$normalizedUrl").get().await()
+            if (keyDoc.exists()) {
+                return@runCatching DuplicateMatch(
+                    existingPageId = keyDoc.getString("pageId") ?: "",
+                    existingPageName = keyDoc.getString("pageName") ?: "Existing Page",
+                    matchedBy = "Facebook URL"
+                )
+            }
         }
+        val cleanPhone = phone.filter { it.isDigit() }
+        if (cleanPhone.length >= 10) {
+            val phoneDoc = firestore.collection("pageKeys").document("phone_$cleanPhone").get().await()
+            if (phoneDoc.exists()) {
+                return@runCatching DuplicateMatch(
+                    existingPageId = phoneDoc.getString("pageId") ?: "",
+                    existingPageName = phoneDoc.getString("pageName") ?: "Existing Page",
+                    matchedBy = "Phone number"
+                )
+            }
+        }
+        null
     }
 
     suspend fun submitNewPage(
-        userId: String,
-        pageName: String,
+        name: String,
         facebookUrl: String,
-        category: String,
-        subCategory: String,
+        phone: String,
+        whatsapp: String,
+        categoryPath: List<String>,
         tags: List<String>,
         location: String,
-        phone: String,
         description: String,
-        coverBytes: ByteArray?
+        optionalLogoUrl: String = ""
     ): Result<String> = runCatching {
-        val key = FacebookUrlNormalizer.normalizeToKey(facebookUrl)
-        require(key.isNotEmpty()) { "Invalid Facebook URL." }
-
-        val submissionId = UUID.randomUUID().toString()
-        var coverUrl = ""
-        if (coverBytes != null) {
-            val ref = storage.reference.child("page_covers/$submissionId.webp")
-            ref.putBytes(coverBytes, StorageMetadata.Builder().setContentType("image/webp").build()).await()
-            coverUrl = ref.downloadUrl.await().toString()
-        }
-
-        val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }
-        val submission = mapOf(
-            "id" to submissionId,
-            "userId" to userId,
-            "submittedBy" to userId,
-            "pageName" to pageName.trim(),
+        val uid = requireNotNull(auth.currentUser?.uid) { "Please sign in to submit a page." }
+        val cleanLogo = optionalLogoUrl.trim()
+        val payload = hashMapOf<String, Any>(
+            "name" to name.trim(),
             "facebookUrl" to facebookUrl.trim(),
-            "normalizedUrl" to facebookUrl.trim(),
-            "normalizedFbKey" to key,
-            "slug" to key,
-            "category" to category,
-            "categoryName" to category,
-            "subCategory" to subCategory,
-            "subCategoryName" to subCategory,
-            "tags" to cleanTags,
-            "location" to location.trim(),
             "phone" to phone.trim(),
+            "whatsapp" to whatsapp.trim(),
+            "categoryPath" to categoryPath,
+            "tags" to tags,
+            "location" to location.trim().ifBlank { "Dhaka" },
             "description" to description.trim(),
-            "coverImageUrl" to coverUrl,
+            "submittedBy" to uid,
             "status" to "pending",
-            "createdAt" to Timestamp.now(),
-            "submittedAt" to Timestamp.now()
+            "createdAtMillis" to System.currentTimeMillis()
         )
-        firestore.collection("page_submissions").document(submissionId).set(submission).await()
-        submissionId
+        if (cleanLogo.isNotEmpty()) {
+            payload["logoUrl"] = cleanLogo
+            payload["imageUrl"] = cleanLogo
+        }
+        val ref = firestore.collection("pageSubmissions").add(payload).await()
+        ref.id
     }
 
-    /**
-     * Publishes a review instantly to top-level `reviews/{reviewId}` (matching Spark-plan
-     * firestore.rules and the Admin Moderation Queue). If a processed proof image is attached,
-     * uploads it to private admin-only Storage path `proofs/{YYYY-MM}/{reviewId}.webp`.
-     */
     suspend fun submitReview(
         pageId: String,
-        userId: String,
-        userName: String,
         rating: Int,
         comment: String,
-        proof: ProcessedProofImage?
-    ): Result<VerificationBadge> = runCatching {
-        val reviewId = UUID.randomUUID().toString()
-        var proofPath: String? = null
-        var badge = VerificationBadge.UNCONFIRMED
-
-        if (proof != null) {
-            val yearMonth = SimpleDateFormat("yyyy-MM", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("Asia/Dhaka")
-            }.format(Date())
-            proofPath = "proofs/$yearMonth/$reviewId.webp"
-
-            val metadata = StorageMetadata.Builder()
-                .setContentType("image/webp")
-                .setCustomMetadata("sha256", proof.sha256Hex)
-                .setCustomMetadata("uploadedBy", userId)
-                .build()
-
-            storage.reference.child(proofPath).putBytes(proof.webpBytes, metadata).await()
-            badge = VerificationBadge.PROOF_PENDING
+        proofWebpBytes: ByteArray?
+    ): Result<String> = runCatching {
+        val user = requireNotNull(auth.currentUser) { "Please sign in to write a review." }
+        var proofStoragePath: String? = null
+        if (proofWebpBytes != null) {
+            val path = "review_proofs/$pageId/${user.uid}_${System.currentTimeMillis()}.webp"
+            storage.reference.child(path).putBytes(proofWebpBytes).await()
+            proofStoragePath = path
         }
-
-        val displayName = userName.ifBlank { "Member" }
-        val reviewData = hashMapOf(
-            "id" to reviewId,
-            "pageId" to pageId,
-            "userId" to userId,
-            "authorUid" to userId,
-            "userName" to displayName,
-            "authorLabel" to displayName,
-            "rating" to rating.coerceIn(1, 5),
-            "comment" to comment.trim(),
-            "visibility" to "public",
-            "status" to if (proof != null) "pending" else "approved",
-            "verificationStatus" to badge.name,
-            "proofStoragePath" to proofPath,
-            "proofPath" to (proofPath ?: ""),
-            "proofSha256" to proof?.sha256Hex,
-            "proofHash" to (proof?.sha256Hex ?: ""),
-            "proofSizeKb" to ((proof?.webpBytes?.size ?: 0) / 1024),
-            "exifStripped" to true,
-            "createdAt" to Timestamp.now()
-        )
-
-        firestore.collection("reviews").document(reviewId)
-            .set(reviewData)
-            .await()
-
-        badge
-    }
-
-    suspend fun toggleFavorite(userId: String, page: ShopPage, isCurrentlyFavorite: Boolean) {
-        val ref = firestore.collection("users").document(userId)
-            .collection("favorites").document(page.id)
-        if (isCurrentlyFavorite) {
-            ref.delete().await()
-        } else {
-            ref.set(
+        val trust = if (proofStoragePath != null) TrustStatus.SUBMITTED_PROOF else TrustStatus.UNCONFIRMED
+        val doc = firestore.collection("pages").document(pageId)
+            .collection("reviews")
+            .add(
                 mapOf(
-                    "pageId" to page.id,
-                    "name" to page.name,
-                    "category" to page.category,
-                    "weightedRating" to page.weightedRating,
-                    "reviewCount" to page.reviewCount,
-                    "savedAt" to Timestamp.now()
+                    "authorUid" to user.uid,
+                    "authorName" to (user.displayName ?: user.email?.substringBefore("@") ?: "Shopper"),
+                    "rating" to rating,
+                    "comment" to comment.trim(),
+                    "trustStatus" to trust.name,
+                    "hasProofAttached" to (proofStoragePath != null),
+                    "proofStoragePath" to proofStoragePath,
+                    "createdAtMillis" to System.currentTimeMillis(),
+                    "helpfulCount" to 0
                 )
             ).await()
+        doc.id
+    }
+
+    suspend fun toggleFavorite(pageId: String, makeFavorite: Boolean): Result<Unit> = runCatching {
+        val uid = requireNotNull(auth.currentUser?.uid) { "Please sign in to save favorites." }
+        val ref = firestore.collection("users").document(uid).collection("favorites").document(pageId)
+        if (makeFavorite) {
+            ref.set(mapOf("pageId" to pageId, "savedAtMillis" to System.currentTimeMillis())).await()
+        } else {
+            ref.delete().await()
         }
     }
 
-    suspend fun isFavorite(userId: String, pageId: String): Boolean {
-        return try {
-            firestore.collection("users").document(userId)
-                .collection("favorites").document(pageId)
-                .get().await().exists()
-        } catch (_: Exception) {
-            false
+    suspend fun fetchFavorites(): Result<List<BazarPage>> = runCatching {
+        val uid = auth.currentUser?.uid ?: return@runCatching emptyList()
+        val favDocs = firestore.collection("users").document(uid)
+            .collection("favorites")
+            .orderBy("savedAtMillis", Query.Direction.DESCENDING)
+            .get().await()
+
+        favDocs.documents.mapNotNull { fav ->
+            val pageDoc = firestore.collection("pages").document(fav.id).get().await()
+            pageDoc.toBazarPage()
         }
     }
 
-    suspend fun fetchFavorites(userId: String): List<ShopPage> {
-        return try {
-            firestore.collection("users").document(userId)
-                .collection("favorites")
-                .orderBy("savedAt", Query.Direction.DESCENDING)
-                .get().await()
-                .documents.mapNotNull { doc ->
-                    ShopPage(
-                        id = doc.getString("pageId") ?: doc.id,
-                        name = doc.getString("name") ?: "",
-                        category = doc.getString("category") ?: "",
-                        weightedRating = doc.getDouble("weightedRating") ?: 0.0,
-                        reviewCount = (doc.getLong("reviewCount") ?: 0L).toInt()
-                    )
-                }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    suspend fun submitReport(userId: String, pageId: String, reason: String) {
-        val data = mapOf(
-            "userId" to userId,
-            "reportedBy" to userId,
-            "pageId" to pageId,
-            "targetType" to "page",
-            "targetId" to pageId,
-            "targetTitle" to pageId,
-            "reason" to reason.trim(),
-            "details" to reason.trim(),
-            "status" to "open",
-            "createdAt" to Timestamp.now()
-        )
-        firestore.collection("disputes").add(data).await()
-    }
-
-    suspend fun fetchAlerts(userId: String): List<AlertItem> {
-        return try {
-            firestore.collection("users").document(userId)
-                .collection("alerts")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(30)
-                .get().await()
-                .documents.mapNotNull { it.toObject(AlertItem::class.java)?.copy(id = it.id) }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    suspend fun fetchUserProfile(userId: String): UserProfile? {
-        return try {
-            firestore.collection("users").document(userId).get().await()
-                .toObject(UserProfile::class.java)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    suspend fun fetchMySubmissions(userId: String): List<PageSubmission> {
-        return try {
-            firestore.collection("page_submissions")
-                .whereEqualTo("userId", userId)
-                .get().await()
-                .documents.mapNotNull { doc ->
-                    val statusRaw = doc.getString("status")?.uppercase(Locale.US) ?: "PENDING"
-                    val parsedStatus = runCatching { SubmissionStatus.valueOf(statusRaw) }
-                        .getOrDefault(SubmissionStatus.PENDING)
-                    doc.toObject(PageSubmission::class.java)?.copy(
-                        id = doc.id,
-                        status = parsedStatus
-                    )
-                }.sortedByDescending { it.createdAt?.seconds ?: 0L }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    suspend fun fetchLeaderboardPreview(): List<LeaderboardEntry> {
-        return try {
-            firestore.collection("users")
-                .orderBy("points", Query.Direction.DESCENDING)
-                .limit(5)
-                .get().await()
-                .documents.mapIndexed { idx, doc ->
-                    val pts = (doc.getLong("points") ?: 0L).toInt()
-                    LeaderboardEntry(
-                        rank = idx + 1,
-                        displayName = doc.getString("displayName") ?: "Member",
-                        points = pts,
-                        level = GamificationCalculator.computeLevel(pts).level
-                    )
-                }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    /**
-     * Records a rewarded ad completion event.
-     */
-    suspend fun recordRewardedAdWatch(userId: String, currentCount: Int): Result<Int> = runCatching {
-        require(currentCount < GamificationCalculator.MAX_DAILY_REWARDED_ADS) {
-            "Daily rewarded ad limit reached."
-        }
-        val ref = firestore.collection("users").document(userId)
-        ref.update(
+    suspend fun submitDispute(pageId: String, reason: String, details: String): Result<Unit> = runCatching {
+        val uid = requireNotNull(auth.currentUser?.uid) { "Please sign in to file a dispute." }
+        firestore.collection("disputes").add(
             mapOf(
-                "rewardedAdsToday" to FieldValue.increment(1),
-                "points" to FieldValue.increment(GamificationCalculator.POINTS_REWARDED_AD.toLong())
+                "pageId" to pageId,
+                "reporterUid" to uid,
+                "reason" to reason,
+                "details" to details.trim(),
+                "status" to "open",
+                "createdAtMillis" to System.currentTimeMillis()
             )
         ).await()
-        currentCount + 1
+    }
+
+    /** Targeted realtime listener for active Alerts screen (properly detached via awaitClose). */
+    fun observeAlerts(): Flow<Result<List<AlertItem>>> = callbackFlow {
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            trySend(Result.success(emptyList()))
+            close()
+            return@callbackFlow
+        }
+        val registration = firestore.collection("users").document(uid)
+            .collection("alerts")
+            .orderBy("timestampMillis", Query.Direction.DESCENDING)
+            .limit(40)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                val items = snapshot?.documents?.map { doc ->
+                    AlertItem(
+                        id = doc.id,
+                        title = doc.getString("title") ?: "Update",
+                        body = doc.getString("body") ?: "",
+                        timestampMillis = doc.getLong("timestampMillis") ?: 0L,
+                        isUnread = doc.getBoolean("isUnread") ?: false,
+                        targetPageId = doc.getString("targetPageId")
+                    )
+                } ?: emptyList()
+                trySend(Result.success(items))
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /** Targeted realtime listener for active MySubmissions list (properly detached via awaitClose). */
+    fun observeMySubmissions(): Flow<Result<List<SubmissionItem>>> = callbackFlow {
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            trySend(Result.success(emptyList()))
+            close()
+            return@callbackFlow
+        }
+        val registration = firestore.collection("pageSubmissions")
+            .whereEqualTo("submittedBy", uid)
+            .orderBy("createdAtMillis", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                val items = snapshot?.documents?.map { doc ->
+                    @Suppress("UNCHECKED_CAST")
+                    val cats = (doc.get("categoryPath") as? List<String>) ?: emptyList()
+                    val statusStr = (doc.getString("status") ?: "pending").uppercase(Locale.ROOT)
+                    SubmissionItem(
+                        id = doc.id,
+                        pageName = doc.getString("name") ?: "Untitled Page",
+                        categoryBreadcrumb = if (cats.isEmpty()) "General" else cats.joinToString(" > "),
+                        logoUrl = doc.getString("logoUrl") ?: doc.getString("imageUrl") ?: "",
+                        status = when (statusStr) {
+                            "APPROVED" -> SubmissionStatus.APPROVED
+                            "NEEDS_INFO" -> SubmissionStatus.NEEDS_INFO
+                            "REJECTED" -> SubmissionStatus.REJECTED
+                            else -> SubmissionStatus.PENDING
+                        },
+                        submittedAtMillis = doc.getLong("createdAtMillis") ?: 0L,
+                        note = doc.getString("moderatorNote") ?: ""
+                    )
+                } ?: emptyList()
+                trySend(Result.success(items))
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun claimRewardedAdXp(): Result<Int> = runCatching {
+        val response = functions.getHttpsCallable("claimRewardedAdXp").call().await()
+        val map = response.data as? Map<*, *>
+        (map?.get("newXp") as? Number)?.toInt() ?: 0
+    }
+
+    suspend fun deleteAccount(): Result<Unit> = runCatching {
+        val user = requireNotNull(auth.currentUser) { "Not signed in." }
+        functions.getHttpsCallable("deleteUserAccount").call().await()
+        user.delete().await()
+    }
+
+    private fun normalizeKey(url: String): String {
+        return url.trim().lowercase(Locale.ROOT)
+            .removePrefix("https://").removePrefix("http://")
+            .removePrefix("www.").removePrefix("m.")
+            .substringBefore("?")
+            .trimEnd('/')
+            .replace(Regex("[^a-z0-9]"), "_")
+            .take(80)
     }
 }

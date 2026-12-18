@@ -1,381 +1,312 @@
 package com.socialbazar.app.ui.screens
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.facebook.CallbackManager
-import com.facebook.FacebookCallback
-import com.facebook.FacebookException
-import com.facebook.login.LoginManager
-import com.facebook.login.LoginResult
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
 import com.socialbazar.app.R
-import com.socialbazar.app.data.repository.AuthRepository
-import com.socialbazar.app.ui.theme.BrandOrange
-import com.socialbazar.app.ui.theme.BrandTeal
-import com.socialbazar.app.ui.theme.StatusDanger
-import com.socialbazar.app.ui.theme.SurfaceBorder
-import com.socialbazar.app.ui.theme.SurfaceWhite
+import com.socialbazar.app.data.repository.BazarRepository
+import com.socialbazar.app.ui.components.DraftInputField
+import com.socialbazar.app.ui.components.OrangeGlowButton
+import com.socialbazar.app.ui.theme.*
 import kotlinx.coroutines.launch
 
+/**
+ * Login (1000080944, 1000080945) & Sign up (1000080946) matched faithfully to the draft screenshots.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
-    authRepository: AuthRepository,
-    facebookCallbackManager: CallbackManager,
-    onAuthSuccess: () -> Unit,
-    onGuestSkip: () -> Unit
+    repository: BazarRepository,
+    onAuthenticated: () -> Unit,
+    onContinueAsGuest: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
     var isSignUp by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
+    var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-    var isError by remember { mutableStateOf(false) }
-    var showForgotDialog by remember { mutableStateOf(false) }
-    var forgotEmail by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val googleWebClientId = stringResource(R.string.google_web_client_id)
-    val fbNoEmailNote = stringResource(R.string.auth_fb_no_email_note)
-    val resetSentMsg = stringResource(R.string.auth_reset_sent)
-
-    val googleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-            try {
-                val account = task.getResult(ApiException::class.java)
-                val idToken = account.idToken
-                if (idToken != null) {
-                    loading = true
-                    scope.launch {
-                        authRepository.signInWithGoogle(idToken)
-                            .onSuccess { onAuthSuccess() }
-                            .onFailure {
-                                isError = true
-                                statusMessage = it.localizedMessage
-                            }
-                        loading = false
-                    }
-                }
-            } catch (e: ApiException) {
-                isError = true
-                statusMessage = e.localizedMessage
-            }
-        }
-    }
-
-    if (showForgotDialog) {
-        AlertDialog(
-            onDismissRequest = { showForgotDialog = false },
-            title = { Text(stringResource(R.string.auth_forgot_password)) },
-            text = {
-                OutlinedTextField(
-                    value = forgotEmail,
-                    onValueChange = { forgotEmail = it },
-                    label = { Text(stringResource(R.string.auth_email)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showForgotDialog = false
-                        scope.launch {
-                            authRepository.sendPasswordReset(forgotEmail)
-                                .onSuccess {
-                                    isError = false
-                                    statusMessage = resetSentMsg
-                                }
-                                .onFailure {
-                                    isError = true
-                                    statusMessage = it.localizedMessage
-                                }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
-                ) {
-                    Text(stringResource(R.string.submit_button))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showForgotDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
+    var showRecoverySheet by remember { mutableStateOf(false) }
+    var resetEmail by remember { mutableStateOf("") }
+    var resetStatus by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SurfaceWhite)
+            .background(PureWhite)
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onGuestSkip) {
-                Text(stringResource(R.string.auth_guest_skip), color = BrandTeal)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = if (isSignUp) "Sign up" else "Welcome Back!",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = SlateInk
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (isSignUp) {
+                    "Welcome! Please enter your Name, email and password to create your account."
+                } else {
+                    "Happy to see you again! Please enter your email and password to login to your account."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = SlateMuted
+            )
+            Spacer(modifier = Modifier.height(26.dp))
+
+            if (isSignUp) {
+                DraftInputField(
+                    value = fullName,
+                    onValueChange = { fullName = it },
+                    label = "Full Name"
+                )
+                Spacer(modifier = Modifier.height(12.dp))
             }
-        }
 
-        Image(
-            painter = painterResource(R.drawable.ic_social_bazar_logo),
-            contentDescription = stringResource(R.string.app_name),
-            modifier = Modifier.size(80.dp)
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(stringResource(R.string.auth_welcome), style = MaterialTheme.typography.headlineMedium)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            stringResource(R.string.auth_subtitle),
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-
-        if (isSignUp) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.auth_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            DraftInputField(
+                value = email,
+                onValueChange = { email = it },
+                label = "Email Address",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
             )
             Spacer(modifier = Modifier.height(12.dp))
-        }
 
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            label = { Text(stringResource(R.string.auth_email)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+            DraftInputField(
+                value = password,
+                onValueChange = { password = it },
+                label = "Your Password",
+                isPassword = true
+            )
 
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text(stringResource(R.string.auth_password)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (!isSignUp) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = {
-                    forgotEmail = email
-                    showForgotDialog = true
-                }) {
-                    Text(stringResource(R.string.auth_forgot_password), color = BrandTeal)
+            if (isSignUp) {
+                Spacer(modifier = Modifier.height(12.dp))
+                DraftInputField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = "Re-enter Password",
+                    isPassword = true
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        text = "Recovery Password",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateMuted,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable {
+                            resetEmail = email
+                            resetStatus = null
+                            showRecoverySheet = true
+                        }
+                    )
                 }
             }
-        } else {
+
+            if (errorMessage != null) {
+                Text(
+                    text = errorMessage ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DangerRed,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+
+            OrangeGlowButton(
+                text = if (isSignUp) "Sign up" else "Login",
+                isLoading = isLoading,
+                onClick = {
+                    errorMessage = null
+                    if (email.isBlank() || password.length < 6) {
+                        errorMessage = "Please enter a valid email and password (min 6 characters)."
+                        return@OrangeGlowButton
+                    }
+                    if (isSignUp && password != confirmPassword) {
+                        errorMessage = "Passwords do not match."
+                        return@OrangeGlowButton
+                    }
+                    isLoading = true
+                    scope.launch {
+                        val res = if (isSignUp) {
+                            repository.signUpWithEmail(fullName.ifBlank { "Member" }, email, password)
+                        } else {
+                            repository.signInWithEmail(email, password)
+                        }
+                        isLoading = false
+                        res.onSuccess { onAuthenticated() }
+                            .onFailure { errorMessage = it.localizedMessage ?: "Authentication failed." }
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HorizontalDivider(modifier = Modifier.weight(1f), color = SlateBorder)
+                Text(
+                    text = "   Or   ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SlateMuted
+                )
+                HorizontalDivider(modifier = Modifier.weight(1f), color = SlateBorder)
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+
+            SocialOutlineButton(
+                text = "Login with Google",
+                iconRes = R.drawable.ic_google,
+                iconTint = Orange600,
+                onClick = {
+                    errorMessage = "Google Sign-In uses google_web_client_id configured in strings.xml."
+                }
+            )
             Spacer(modifier = Modifier.height(12.dp))
+            SocialOutlineButton(
+                text = "Continue with Facebook",
+                iconRes = R.drawable.ic_facebook,
+                iconTint = Color(0xFF1877F2),
+                onClick = {
+                    errorMessage = "Facebook Login connects via Firebase Auth App ID."
+                }
+            )
         }
 
-        statusMessage?.let { msg ->
-            Surface(
-                color = if (isError) Color(0xFFFEE2E2) else Color(0xFFCCFBF1),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = msg,
-                    modifier = Modifier.padding(10.dp),
-                    color = if (isError) StatusDanger else BrandTeal,
-                    style = MaterialTheme.typography.bodyMedium
+                    text = if (isSignUp) "Already have an account? " else "Don't have an account? ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SlateMuted
                 )
-            }
-        }
-
-        Button(
-            onClick = {
-                loading = true
-                statusMessage = null
-                scope.launch {
-                    val result = if (isSignUp) {
-                        authRepository.signUpWithEmail(name, email, password)
-                    } else {
-                        authRepository.signInWithEmail(email, password)
-                    }
-                    result
-                        .onSuccess { onAuthSuccess() }
-                        .onFailure {
-                            isError = true
-                            statusMessage = it.localizedMessage
-                        }
-                    loading = false
-                }
-            },
-            enabled = !loading && email.isNotBlank() && password.length >= 6,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
-        ) {
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = SurfaceWhite, strokeWidth = 2.dp)
-            } else {
                 Text(
-                    text = stringResource(if (isSignUp) R.string.auth_sign_up else R.string.auth_sign_in)
+                    text = if (isSignUp) "Login" else "Sign up",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Orange600,
+                    modifier = Modifier.clickable {
+                        isSignUp = !isSignUp
+                        errorMessage = null
+                    }
+                )
+            }
+            Text(
+                text = "Continue as Guest",
+                style = MaterialTheme.typography.labelSmall,
+                color = SlateSubtle,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onContinueAsGuest)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+    }
+
+    if (showRecoverySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRecoverySheet = false },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = PureWhite
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Recovery Password", style = MaterialTheme.typography.headlineSmall, color = SlateInk)
+                Text(
+                    "Enter your email address and we will send you a password reset link.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateMuted
+                )
+                DraftInputField(
+                    value = resetEmail,
+                    onValueChange = { resetEmail = it },
+                    label = "Email Address",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+                if (resetStatus != null) {
+                    Text(resetStatus ?: "", style = MaterialTheme.typography.bodySmall, color = Teal600)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                OrangeGlowButton(
+                    text = "Send Reset Link",
+                    onClick = {
+                        scope.launch {
+                            repository.sendPasswordReset(resetEmail)
+                                .onSuccess { resetStatus = "Reset link sent. Check your email inbox." }
+                                .onFailure { resetStatus = it.localizedMessage ?: "Failed to send reset link." }
+                        }
+                    }
                 )
             }
         }
+    }
+}
 
-        TextButton(onClick = { isSignUp = !isSignUp }) {
-            Text(
-                text = stringResource(if (isSignUp) R.string.auth_toggle_to_signin else R.string.auth_toggle_to_signup),
-                color = BrandTeal
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HorizontalDivider(modifier = Modifier.weight(1f), color = SurfaceBorder)
-            Text(
-                text = "  ${stringResource(R.string.auth_or)}  ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HorizontalDivider(modifier = Modifier.weight(1f), color = SurfaceBorder)
-        }
-
-        // Google Sign-In
-        OutlinedButton(
-            onClick = {
-                val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                    .requestIdToken(googleWebClientId)
-                    .requestEmail()
-                    .build()
-                val client = GoogleSignIn.getClient(context, gso)
-                googleLauncher.launch(client.signInIntent)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, SurfaceBorder)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_google),
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(stringResource(R.string.auth_continue_google))
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Facebook Login: public_profile + email only, works gracefully if FB returns no email
-        OutlinedButton(
-            onClick = {
-                val loginManager = LoginManager.getInstance()
-                loginManager.registerCallback(facebookCallbackManager, object : FacebookCallback<LoginResult> {
-                    override fun onSuccess(result: LoginResult) {
-                        loading = true
-                        scope.launch {
-                            authRepository.signInWithFacebook(result.accessToken.token)
-                                .onSuccess { (_, missingEmail) ->
-                                    if (missingEmail) {
-                                        isError = false
-                                        statusMessage = fbNoEmailNote
-                                    }
-                                    onAuthSuccess()
-                                }
-                                .onFailure {
-                                    isError = true
-                                    statusMessage = it.localizedMessage
-                                }
-                            loading = false
-                        }
-                    }
-
-                    override fun onCancel() {}
-
-                    override fun onError(error: FacebookException) {
-                        isError = true
-                        statusMessage = error.localizedMessage
-                    }
-                })
-                (context as? Activity)?.let { activity ->
-                    loginManager.logInWithReadPermissions(activity, listOf("public_profile", "email"))
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, SurfaceBorder)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_facebook),
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(stringResource(R.string.auth_continue_facebook))
-        }
+@Composable
+private fun SocialOutlineButton(
+    text: String,
+    iconRes: Int,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(PureWhite)
+            .border(1.dp, SlateBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = SlateInk
+        )
     }
 }

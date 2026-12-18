@@ -5,150 +5,107 @@ import androidx.paging.PagingState
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import com.socialbazar.app.data.model.ShopPage
-import com.socialbazar.app.data.model.SortOption
+import com.socialbazar.app.data.model.BazarPage
+import com.socialbazar.app.data.model.PageSortOption
+import com.socialbazar.app.data.model.TrustStatus
 import kotlinx.coroutines.tasks.await
-import java.util.Locale
 
-/**
- * Paging 3 PagingSource over Firestore `pages` collection.
- * Supports category -> subCategory -> tag filters, sorting, A–Z quick jump prefix,
- * and client-side fallback when Spark-plan composite indexes are not deployed yet.
- */
 class PagesPagingSource(
     private val firestore: FirebaseFirestore,
     private val searchQuery: String,
-    private val category: String?,
-    private val subCategory: String?,
-    private val tag: String?,
-    private val sortOption: SortOption,
-    private val azLetter: String?
-) : PagingSource<DocumentSnapshot, ShopPage>() {
+    private val sortOption: PageSortOption,
+    private val verifiedOnly: Boolean,
+    private val categoryFilter: String?
+) : PagingSource<DocumentSnapshot, BazarPage>() {
 
-    override fun getRefreshKey(state: PagingState<DocumentSnapshot, ShopPage>): DocumentSnapshot? = null
+    override fun getRefreshKey(state: PagingState<DocumentSnapshot, BazarPage>): DocumentSnapshot? = null
 
-    override suspend fun load(params: LoadParams<DocumentSnapshot>): LoadResult<DocumentSnapshot, ShopPage> {
+    override suspend fun load(params: LoadParams<DocumentSnapshot>): LoadResult<DocumentSnapshot, BazarPage> {
         return try {
             var query: Query = firestore.collection("pages")
                 .whereEqualTo("status", "approved")
 
-            if (!category.isNullOrBlank()) {
-                query = query.whereEqualTo("category", category)
+            if (!categoryFilter.isNullOrBlank() && categoryFilter != "All") {
+                query = query.whereArrayContains("categoryPath", categoryFilter.substringAfterLast(">").trim())
             }
-            if (!subCategory.isNullOrBlank()) {
-                query = query.whereEqualTo("subCategory", subCategory)
-            }
-            if (!tag.isNullOrBlank()) {
-                query = query.whereArrayContains("tags", tag)
+            if (verifiedOnly) {
+                query = query.whereEqualTo("trustStatus", TrustStatus.VERIFIED_REVIEW.name)
             }
 
-            query = when {
-                !azLetter.isNullOrBlank() -> {
-                    val start = azLetter.uppercase(Locale.US)
-                    val end = start + "\uf8ff"
-                    query.orderBy("name", Query.Direction.ASCENDING)
-                        .startAt(start)
-                        .endAt(end)
-                }
-                sortOption == SortOption.TOP_RATED ->
-                    query.orderBy("weightedRating", Query.Direction.DESCENDING)
-                sortOption == SortOption.MOST_REVIEWED ->
-                    query.orderBy("reviewCount", Query.Direction.DESCENDING)
-                sortOption == SortOption.NEWEST ->
-                    query.orderBy("createdAt", Query.Direction.DESCENDING)
-                else ->
-                    query.orderBy("name", Query.Direction.ASCENDING)
+            query = when (sortOption) {
+                PageSortOption.TOP_RATED, PageSortOption.RECOMMENDED ->
+                    query.orderBy("averageRating", Query.Direction.DESCENDING)
+                PageSortOption.MOST_LIKED ->
+                    query.orderBy("likesCount", Query.Direction.DESCENDING)
+                PageSortOption.NEWEST ->
+                    query.orderBy("createdAtMillis", Query.Direction.DESCENDING)
+                PageSortOption.ALPHABETICAL ->
+                    query.orderBy("nameLower", Query.Direction.ASCENDING)
             }
 
-            query = query.limit(params.loadSize.toLong())
-            params.key?.let { lastDoc ->
-                query = query.startAfter(lastDoc)
-            }
+            val pageSize = params.loadSize.coerceIn(10, 40)
+            query = query.limit(pageSize.toLong())
+            params.key?.let { query = query.startAfter(it) }
 
             val snapshot = query.get().await()
-            val items = applyClientFilters(snapshot.documents.mapNotNull(::mapDocToShopPage))
-
-            val nextKey = if (snapshot.documents.size < params.loadSize) null else snapshot.documents.lastOrNull()
-            LoadResult.Page(
-                data = items,
-                prevKey = null,
-                nextKey = nextKey
-            )
-        } catch (_: Exception) {
-            // Fallback for fresh Spark-plan Firestore before composite indexes are built
-            loadFallbackWithoutCompositeIndexes()
-        }
-    }
-
-    private suspend fun loadFallbackWithoutCompositeIndexes(): LoadResult<DocumentSnapshot, ShopPage> {
-        return try {
-            val snapshot = firestore.collection("pages")
-                .limit(50)
-                .get()
-                .await()
-
-            val active = snapshot.documents
-                .filter {
-                    val st = it.getString("status")?.lowercase(Locale.US) ?: "approved"
-                    st != "suspended" && st != "rejected"
-                }
-                .mapNotNull(::mapDocToShopPage)
-
-            val filtered = applyClientFilters(active).let { list ->
-                when (sortOption) {
-                    SortOption.TOP_RATED -> list.sortedByDescending { it.weightedRating }
-                    SortOption.MOST_REVIEWED -> list.sortedByDescending { it.reviewCount }
-                    SortOption.NEWEST -> list.sortedByDescending { it.createdAt?.seconds ?: 0L }
-                    SortOption.A_Z -> list.sortedBy { it.name.lowercase(Locale.US) }
+            val mapped = snapshot.documents.mapNotNull { it.toBazarPage() }.let { list ->
+                val q = searchQuery.trim().lowercase()
+                if (q.isEmpty()) list
+                else list.filter {
+                    it.name.lowercase().contains(q) ||
+                        it.handle.lowercase().contains(q) ||
+                        it.location.lowercase().contains(q) ||
+                        it.categoryBreadcrumb.lowercase().contains(q)
                 }
             }
-
-            LoadResult.Page(
-                data = filtered,
-                prevKey = null,
-                nextKey = null
-            )
+            val nextKey = if (snapshot.documents.size < pageSize) null else snapshot.documents.lastOrNull()
+            LoadResult.Page(data = mapped, prevKey = null, nextKey = nextKey)
         } catch (e: Exception) {
             LoadResult.Error(e)
         }
     }
+}
 
-    private fun mapDocToShopPage(doc: DocumentSnapshot): ShopPage? {
-        val page = doc.toObject(ShopPage::class.java)?.copy(id = doc.id) ?: return null
-        return if (page.category.isBlank()) {
-            page.copy(
-                category = doc.getString("categoryName") ?: "",
-                subCategory = doc.getString("subCategoryName") ?: "",
-                normalizedFbKey = doc.getString("slug") ?: page.normalizedFbKey
-            )
-        } else {
-            page
-        }
+internal fun DocumentSnapshot.toBazarPage(): BazarPage? {
+    val name = getString("name") ?: return null
+    val rawTrust = getString("trustStatus") ?: ""
+    val reviewCount = (getLong("reviewCount") ?: 0L).toInt()
+    val trust = runCatching { TrustStatus.valueOf(rawTrust) }.getOrElse {
+        if (reviewCount == 0) TrustStatus.NO_REVIEW else TrustStatus.UNCONFIRMED
     }
+    @Suppress("UNCHECKED_CAST")
+    val categories = (get("categoryPath") as? List<String>) ?: emptyList()
+    @Suppress("UNCHECKED_CAST")
+    val tags = (get("tags") as? List<String>) ?: emptyList()
+    @Suppress("UNCHECKED_CAST")
+    val rawBreakdown = (get("ratingBreakdown") as? Map<String, Number>) ?: emptyMap()
+    val breakdown = rawBreakdown.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.toInt() } }.toMap()
+    val resolvedLogo = getString("logoUrl") ?: getString("imageUrl") ?: ""
 
-    private fun applyClientFilters(list: List<ShopPage>): List<ShopPage> {
-        var result = list
-        if (!category.isNullOrBlank()) {
-            result = result.filter { it.category.equals(category, ignoreCase = true) }
-        }
-        if (!subCategory.isNullOrBlank()) {
-            result = result.filter { it.subCategory.equals(subCategory, ignoreCase = true) }
-        }
-        if (!tag.isNullOrBlank()) {
-            result = result.filter { it.tags.any { t -> t.equals(tag, ignoreCase = true) } }
-        }
-        if (!azLetter.isNullOrBlank()) {
-            val prefix = azLetter.uppercase(Locale.US)
-            result = result.filter { it.name.uppercase(Locale.US).startsWith(prefix) }
-        }
-        if (searchQuery.isNotBlank()) {
-            val q = searchQuery.trim().lowercase(Locale.US)
-            result = result.filter {
-                it.name.lowercase(Locale.US).contains(q) ||
-                    it.tags.any { t -> t.lowercase(Locale.US).contains(q) } ||
-                    it.category.lowercase(Locale.US).contains(q)
-            }
-        }
-        return result
-    }
+    return BazarPage(
+        id = id,
+        name = name,
+        handle = getString("handle") ?: "",
+        location = getString("location") ?: "Dhaka",
+        facebookUrl = getString("facebookUrl") ?: "",
+        phone = getString("phone") ?: "",
+        whatsapp = getString("whatsapp") ?: "",
+        categoryPath = categories,
+        tags = tags,
+        description = getString("description") ?: "",
+        coverImageUrl = getString("coverImageUrl") ?: "",
+        logoUrl = resolvedLogo,
+        imageUrl = getString("imageUrl") ?: resolvedLogo,
+        averageRating = getDouble("averageRating") ?: 0.0,
+        reviewCount = reviewCount,
+        likesCount = (getLong("likesCount") ?: 0L).toInt(),
+        ratingBreakdown = breakdown,
+        trustStatus = trust,
+        isSponsored = getBoolean("isSponsored") ?: false,
+        isTrending = getBoolean("isTrending") ?: false,
+        trendingRank = (getLong("trendingRank") ?: 0L).toInt(),
+        isNewEmerging = getBoolean("isNewEmerging") ?: getBoolean("isNewAndEmerging") ?: false,
+        createdAtMillis = getLong("createdAtMillis") ?: 0L,
+        normalizedUrlKey = getString("normalizedUrlKey") ?: ""
+    )
 }

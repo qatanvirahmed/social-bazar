@@ -1,11 +1,9 @@
 plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.google.services)
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
-
-val useEmulatorProp: Boolean = (project.findProperty("useEmulator") as? String)?.toBoolean() ?: false
 
 android {
     namespace = "com.socialbazar.app"
@@ -15,37 +13,37 @@ android {
         applicationId = "com.socialbazar.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-mvp"
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
 
-        // Default to LIVE Firebase (social-bazar-d2971) so debug APKs work on real phones.
-        // Pass -PuseEmulator=true to Gradle when testing against a local Emulator Suite.
-        buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useEmulatorProp.toString())
-        buildConfigField("String", "EMULATOR_HOST", "\"10.0.2.2\"")
-        buildConfigField("int", "AUTH_EMULATOR_PORT", "9099")
-        buildConfigField("int", "FIRESTORE_EMULATOR_PORT", "8080")
-        buildConfigField("int", "STORAGE_EMULATOR_PORT", "9199")
-        buildConfigField("int", "FUNCTIONS_EMULATOR_PORT", "5001")
+        // Default strictly to live Firebase (NEVER emulator in default/release builds)
+        buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
+        buildConfigField("String", "FIREBASE_REGION", "\"asia-southeast1\"")
+    }
+
+    androidResources {
+        // Preserved per project configuration
+        generateLocaleConfig = false
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
+            isMinifyEnabled = false
+        }
         release {
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
-        }
-        debug {
-            isMinifyEnabled = false
-            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useEmulatorProp.toString())
         }
     }
 
@@ -63,10 +61,6 @@ android {
         buildConfig = true
     }
 
-    androidResources {
-        generateLocaleConfig = false
-    }
-
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -75,44 +69,46 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.core.splashscreen)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.activity.compose)
+    val composeBom = platform("androidx.compose:compose-bom:2024.11.00")
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
 
-    // Compose & Material 3
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.ui)
-    implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
-    implementation(libs.androidx.material3)
-    implementation(libs.androidx.navigation.compose)
-    debugImplementation(libs.androidx.ui.tooling)
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+
+    // Compose Material 3 & Foundation
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.navigation:navigation-compose:2.8.4")
 
     // Paging 3
-    implementation(libs.androidx.paging.runtime)
-    implementation(libs.androidx.paging.compose)
+    implementation("androidx.paging:paging-runtime-ktx:3.3.4")
+    implementation("androidx.paging:paging-compose:3.3.4")
 
-    // Image loading & EXIF stripping
-    implementation(libs.coil.compose)
-    implementation(libs.androidx.exifinterface)
+    // Coroutines & Tasks
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
-    // Coroutines
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.play.services)
+    // Firebase BOM (live asia-southeast1 Firestore, Auth, Functions, Storage)
+    implementation(platform("com.google.firebase:firebase-bom:33.6.0"))
+    implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.firebase:firebase-functions-ktx")
+    implementation("com.google.firebase:firebase-storage-ktx")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 
-    // Firebase (BOM)
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth.ktx)
-    implementation(libs.firebase.firestore.ktx)
-    implementation(libs.firebase.storage.ktx)
-    implementation(libs.firebase.functions.ktx)
-    implementation(libs.firebase.messaging.ktx)
+    // Image loading & EXIF handling for WebP proof compression
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 
-    // Google Sign-In, Facebook Login (email + public_profile only), AdMob
-    implementation(libs.play.services.auth)
-    implementation(libs.facebook.login)
-    implementation(libs.play.services.ads)
+    // Tooling
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

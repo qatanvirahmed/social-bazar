@@ -1,156 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">সোশ্যাল বাজার</string>
-    <string name="tagline">ফেসবুক শপের যাচাইকৃত রিভিউ</string>
+    <string name="app_tagline">যাচাইকৃত সোশ্যাল কমার্স ডিরেক্টরি</string>
 
-    <string name="facebook_app_id">000000000000000</string>
-    <string name="facebook_client_token">REPLACE_WITH_FB_CLIENT_TOKEN</string>
-    <string name="google_web_client_id">836548016435-s0ph6e9j2e7f0jbl81gtns9dltc1bibo.apps.googleusercontent.com</string>
-
-    <!-- Navigation -->
+    <!-- 4-Tab Bottom Navigation -->
     <string name="nav_home">হোম</string>
     <string name="nav_trending">ট্রেন্ডিং</string>
-    <string name="nav_alerts">অ্যালার্ট</string>
-    <string name="nav_favorites">প্রিয়</string>
+    <string name="nav_favorite">পছন্দ</string>
     <string name="nav_profile">প্রোফাইল</string>
 
-    <!-- Onboarding -->
-    <string name="onboarding_skip">এড়িয়ে যান</string>
-    <string name="onboarding_next">পরবর্তী</string>
-    <string name="onboarding_get_started">শুরু করুন</string>
-    <string name="onboarding_title_1">বিশ্বস্ত শপ খুঁজুন</string>
-    <string name="onboarding_desc_1">ক্যাটাগরি, ট্যাগ এবং যাচাইকৃত রিভিউ অনুযায়ী সেরা ফেসবুক কমার্স পেজ খুঁজে নিন।</string>
-    <string name="onboarding_title_2">প্রমাণসহ রিভিউ</string>
-    <string name="onboarding_desc_2">কেনাকাটার প্রাইভেট স্ক্রিনশট আপলোড করে ভেরিফায়েড রিভিউ ব্যাজ অর্জন করুন এবং অন্য ক্রেতাদের সাহায্য করুন।</string>
-    <string name="onboarding_title_3">পয়েন্ট ও ব্যাজ জিতুন</string>
-    <string name="onboarding_desc_3">নতুন পেজ ও ভেরিফায়েড রিভিউ জমা দিয়ে লিডারবোর্ডে এগিয়ে থাকুন এবং ট্রাস্টেড রিভিউয়ার ব্যাজ পান।</string>
+    <!-- Actions & Forms -->
+    <string name="action_submit">জমা দিন</string>
+    <string name="picture_url_label">ছবি / লোগো URL (ঐচ্ছিক)</string>
+    <string name="picture_url_helper">ছবির লিংক থাকলে দিন, অথবা এড়িয়ে যান</string>
+    <string name="picture_url_invalid">URL অবশ্যই https:// বা http:// দিয়ে শুরু হতে হবে</string>
 
-    <!-- Auth -->
-    <string name="auth_welcome">সোশ্যাল বাজারে স্বাগতম</string>
-    <string name="auth_subtitle">রিভিউ দিতে, প্রিয় পেজ সেভ করতে এবং ব্যাজ জিততে সাইন ইন করুন।</string>
-    <string name="auth_email">ইমেইল</string>
-    <string name="auth_password">পাসওয়ার্ড</string>
-    <string name="auth_name">পূর্ণ নাম</string>
-    <string name="auth_sign_in">সাইন ইন</string>
-    <string name="auth_sign_up">অ্যাকাউন্ট তৈরি করুন</string>
-    <string name="auth_toggle_to_signup">নতুন ব্যবহারকারী? অ্যাকাউন্ট খুলুন</string>
-    <string name="auth_toggle_to_signin">অ্যাকাউন্ট আছে? সাইন ইন করুন</string>
-    <string name="auth_forgot_password">পাসওয়ার্ড ভুলে গেছেন?</string>
-    <string name="auth_reset_sent">আপনার ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে।</string>
-    <string name="auth_continue_google">গুগল দিয়ে চালিয়ে যান</string>
-    <string name="auth_continue_facebook">ফেসবুক দিয়ে চালিয়ে যান</string>
-    <string name="auth_fb_no_email_note">ফেসবুক থেকে ইমেইল পাওয়া যায়নি। আপনার নাম ও প্রোফাইল ছবি দিয়ে অ্যাকাউন্ট স্বাভাবিকভাবেই চলবে।</string>
-    <string name="auth_guest_skip">গেস্ট হিসেবে ঘুরে দেখুন</string>
-    <string name="auth_or">অথবা</string>
-    <string name="auth_sign_out">সাইন আউট</string>
-    <string name="auth_required_title">সাইন ইন প্রয়োজন</string>
-    <string name="auth_required_desc">প্রিয় তালিকা, রিভিউ, পেজ সাবমিট, অ্যালার্ট এবং পয়েন্ট সুবিধা ব্যবহার করতে বিনামূল্যে সাইন ইন করুন।</string>
-    <string name="auth_cancel">এখন না</string>
-
-    <!-- Home -->
-    <string name="home_search_hint">ফেসবুক শপ বা ট্যাগ খুঁজুন…</string>
-    <string name="home_top_rated">সেরা রেটেড</string>
-    <string name="home_most_liked">সবচেয়ে পছন্দের</string>
-    <string name="home_sponsored">স্পনসরড</string>
-    <string name="home_new_emerging">নতুন ও উদীয়মান</string>
-    <string name="home_recommended">আপনার জন্য প্রস্তাবিত</string>
-    <string name="home_see_all">সব দেখুন</string>
-    <string name="home_submit_page">পেজ যোগ করুন</string>
-    <string name="ad_label">বিজ্ঞাপন</string>
-    <string name="ad_banner_placeholder">ব্যানার অ্যাড স্লট (AdMob অ্যাডাপটিভ ব্যানার)</string>
-    <string name="ad_native_placeholder">নেটিভ অ্যাড স্লট (AdMob নেটিভ টেমপ্লেট)</string>
-
-    <!-- All Pages / Trending -->
-    <string name="all_pages_title">সকল পেজ</string>
-    <string name="sort_label">সাজান</string>
-    <string name="sort_top_rated">সেরা রেটেড</string>
-    <string name="sort_most_reviewed">বেশি রিভিউ</string>
-    <string name="sort_newest">নতুন</string>
-    <string name="sort_az">A–Z</string>
-    <string name="filter_all">সব</string>
-    <string name="empty_pages">আপনার ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি।</string>
+    <!-- Common -->
     <string name="retry">আবার চেষ্টা করুন</string>
-
-    <!-- Page Detail -->
-    <string name="detail_no_review_yet">এখনো কোনো রিভিউ নেই</string>
-    <string name="detail_reviews_count">%1$dটি রিভিউ</string>
-    <string name="detail_call">কল করুন</string>
-    <string name="detail_whatsapp">হোয়াটসঅ্যাপ</string>
-    <string name="detail_open_facebook">ফেসবুকে খুলুন</string>
-    <string name="detail_favorite">প্রিয়</string>
-    <string name="detail_report">রিপোর্ট / আপত্তি</string>
-    <string name="detail_write_review">রিভিউ লিখুন</string>
-    <string name="detail_rating_breakdown">রেটিং বিশ্লেষণ</string>
-    <string name="detail_reviews_title">ক্রেতাদের রিভিউ</string>
-    <string name="detail_report_dialog_title">পেজ রিপোর্ট বা আপত্তি জানান</string>
-    <string name="detail_report_reason_hint">সমস্যার বিবরণ লিখুন (ভুয়া তথ্য, প্রতারণা, ডুপ্লিকেট ইত্যাদি)</string>
-    <string name="detail_report_submit">রিপোর্ট জমা দিন</string>
-    <string name="detail_report_sent">অ্যাডমিন যাচাইয়ের জন্য রিপোর্ট জমা হয়েছে।</string>
-
-    <!-- Review Badges -->
-    <string name="badge_proof_pending">যাচাইয়ের জন্য প্রমাণ জমা দেওয়া হয়েছে</string>
-    <string name="badge_verified">ভেরিফায়েড রিভিউ</string>
-    <string name="badge_unconfirmed">যাচাইকৃত নয় / অনিশ্চিত</string>
-
-    <!-- Submit Page -->
-    <string name="submit_page_title">নতুন ফেসবুক পেজ জমা দিন</string>
-    <string name="submit_page_name">পেজের নাম *</string>
-    <string name="submit_fb_url">ফেসবুক পেজের লিংক *</string>
-    <string name="submit_category">ক্যাটাগরি *</string>
-    <string name="submit_subcategory">সাব-ক্যাটাগরি *</string>
-    <string name="submit_tags">ট্যাগ (কমা দিয়ে আলাদা করুন) *</string>
-    <string name="submit_location">অবস্থান (ঐচ্ছিক)</string>
-    <string name="submit_phone">ফোন / হোয়াটসঅ্যাপ (ঐচ্ছিক)</string>
-    <string name="submit_description">বিবরণ (ঐচ্ছিক)</string>
-    <string name="submit_upload_photo">কভার ছবি আপলোড করুন (ঐচ্ছিক)</string>
-    <string name="submit_check_duplicate">লিংক যাচাই করুন</string>
-    <string name="submit_duplicate_found">এই ফেসবুক পেজটি ইতিমধ্যে সোশ্যাল বাজারে আছে।</string>
-    <string name="submit_view_existing">বিদ্যমান পেজ দেখুন</string>
-    <string name="submit_button">যাচাইয়ের জন্য জমা দিন</string>
-    <string name="submit_success">পেজ জমা হয়েছে! অনুমোদন হলে আপনি +৫০ পয়েন্ট পাবেন।</string>
-
-    <!-- Write Review -->
-    <string name="review_title">রিভিউ লিখুন</string>
-    <string name="review_rating_prompt">রেটিং দিতে ট্যাপ করুন</string>
-    <string name="review_comment_hint">আপনার প্রকৃত কেনাকাটার অভিজ্ঞতা লিখুন…</string>
-    <string name="review_disclaimer_title">তাৎক্ষণিক প্রকাশ ও দায়বদ্ধতার নোটিশ</string>
-    <string name="review_disclaimer_body">আপনার রিভিউ সাথে সাথেই প্রকাশিত হবে। পোস্টের সত্যতা ও সঠিকতার সম্পূর্ণ দায়ভার আপনার। ভুয়া, মানহানিকর বা জাল প্রমাণ জমা দিলে পয়েন্ট কাটা (-১০ পয়েন্ট) অথবা অ্যাকাউন্ট স্থগিত করা হতে পারে।</string>
-    <string name="review_proof_title">প্রাইভেট প্রমাণ আপলোড (ঐচ্ছিক)</string>
-    <string name="review_proof_desc">স্ক্রিনশটগুলো EXIF ডেটা মুছে WebP (&lt;300 KB) ফরম্যাটে কমপ্রেস ও SHA-256 হ্যাশ করে শুধু অ্যাডমিনদের জন্য প্রাইভেটভাবে আপলোড করা হয়।</string>
-    <string name="review_proof_attach">প্রমাণের স্ক্রিনশট যুক্ত করুন</string>
-    <string name="review_proof_ready">প্রমাণ প্রস্তুত: %1$d KB WebP (SHA-256 যাচাইকৃত)</string>
-    <string name="review_submit">রিভিউ প্রকাশ করুন</string>
-    <string name="review_success_proof">প্রমাণসহ রিভিউ প্রকাশিত হয়েছে (এখন +১০ পয়েন্ট, অ্যাডমিন যাচাইয়ে আরও +১৫ পয়েন্ট)।</string>
-    <string name="review_success_unconfirmed">অনিশ্চিত রিভিউ হিসেবে প্রকাশিত হয়েছে (+৫ পয়েন্ট, দৈনিক সীমা প্রযোজ্য)।</string>
-
-    <!-- Alerts & Favorites -->
-    <string name="alerts_empty">এখনো কোনো নোটিফিকেশন নেই।</string>
-    <string name="favorites_empty">আপনার এখনো কোনো প্রিয় পেজ নেই।</string>
-
-    <!-- Profile & Gamification -->
-    <string name="profile_points">%1$d পয়েন্ট</string>
-    <string name="profile_level">লেভেল %1$d</string>
-    <string name="profile_badges">ব্যাজসমূহ</string>
-    <string name="badge_trusted_reviewer">ট্রাস্টেড রিভিউয়ার</string>
-    <string name="badge_top_contributor">টপ কন্ট্রিবিউটর</string>
-    <string name="profile_leaderboard">মাসিক লিডারবোর্ড প্রিভিউ</string>
-    <string name="profile_rewarded_ad">দৈনিক রিওয়ার্ডেড অ্যাড (+৫ পয়েন্ট)</string>
-    <string name="profile_rewarded_ad_status">আজ দেখা হয়েছে %1$d / ৩</string>
-    <string name="profile_watch_ad">অ্যাড দেখুন</string>
-    <string name="profile_ad_limit_reached">দৈনিক সীমা শেষ</string>
-    <string name="profile_my_submissions">আমার জমা দেওয়া পেজ</string>
-    <string name="status_pending">অপেক্ষমাণ</string>
-    <string name="status_approved">অনুমোদিত</string>
-    <string name="status_rejected">বাতিল</string>
-    <string name="profile_language">ভাষা</string>
-    <string name="lang_english">English</string>
-    <string name="lang_bengali">বাংলা (Bengali)</string>
-    <string name="profile_delete_account">অ্যাকাউন্ট মুছে ফেলুন</string>
-    <string name="delete_confirm_title">অ্যাকাউন্ট স্থায়ীভাবে মুছে ফেলবেন?</string>
-    <string name="delete_confirm_body">এটি আপনার লগইন তথ্য ও ব্যক্তিগত প্রোফাইল স্থায়ীভাবে মুছে ফেলবে। আপনার পাবলিক রিভিউগুলো &quot;Deleted User&quot; হিসেবে বেনামে থাকবে।</string>
-    <string name="delete_confirm_button">স্থায়ীভাবে মুছুন</string>
     <string name="cancel">বাতিল</string>
-    <string name="close">বন্ধ করুন</string>
-    <string name="error_generic">কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।</string>
-    <string name="guest_user">গেস্ট ক্রেতা</string>
+    <string name="clear">মুছুন</string>
+    <string name="submit">জমা দিন</string>
+    <string name="skip">এড়িয়ে যান</string>
+    <string name="next">পরবর্তী</string>
+    <string name="get_started">শুরু করুন</string>
+    <string name="offline_banner">আপনি অফলাইনে আছেন। সংরক্ষিত তথ্য দেখানো হচ্ছে।</string>
+    <string name="no_review_yet">এখনও রিভিউ নেই</string>
+
+    <!-- Trust badges -->
+    <string name="badge_verified">যাচাইকৃত রিভিউ</string>
+    <string name="badge_proof_submitted">প্রমাণ জমা দেওয়া হয়েছে</string>
+    <string name="badge_unconfirmed">অযাচাইকৃত</string>
+    <string name="badge_sponsored">স্পনসরড</string>
+    <string name="badge_hot">জনপ্রিয়</string>
 </resources>

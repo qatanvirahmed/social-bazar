@@ -1,247 +1,409 @@
 package com.socialbazar.app.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.socialbazar.app.R
-import com.socialbazar.app.data.model.HomeFeed
-import com.socialbazar.app.data.model.ShopPage
+import com.socialbazar.app.data.model.HomeFeedData
+import com.socialbazar.app.data.model.PageSortOption
 import com.socialbazar.app.data.repository.BazarRepository
-import com.socialbazar.app.ui.components.AdBannerPlaceholder
-import com.socialbazar.app.ui.components.AdNativePlaceholder
-import com.socialbazar.app.ui.components.PageCard
-import com.socialbazar.app.ui.components.SectionHeader
-import com.socialbazar.app.ui.theme.BrandOrange
-import com.socialbazar.app.ui.theme.BrandTeal
-import com.socialbazar.app.ui.theme.SurfaceBorder
-import com.socialbazar.app.ui.theme.SurfaceOffWhite
-import com.socialbazar.app.ui.theme.SurfaceWhite
-import com.socialbazar.app.ui.theme.TextMuted
+import com.socialbazar.app.ui.components.*
+import com.socialbazar.app.ui.theme.*
+import kotlinx.coroutines.launch
 
+/**
+ * Full approved HomeScreen matching the interactive prototype:
+ * - SWR `observeHomeFeedSwr()` (instant cached frame, shimmer only when cache is empty)
+ * - Optimistic Favorite heart toggle with automatic rollback + Snackbar on failure
+ * - All 13 Categories + View all -> AllCategoriesScreen
+ * - Browse All Pages (A-Z) card + Sponsored + Top Rated + Most Liked + New & Emerging + Recommended + Ad slot
+ * - Floating orange Submit pill with SINGLE `+` icon (no duplicate `++`)
+ * - Stable `key` and `contentType` on every LazyRow / LazyColumn item
+ */
 @Composable
 fun HomeScreen(
     repository: BazarRepository,
-    onPageClick: (String) -> Unit,
-    onSeeAllClick: () -> Unit,
-    onSubmitPageClick: () -> Unit
+    isOffline: Boolean = false,
+    onOpenAllPages: (String?) -> Unit,
+    onOpenAllCategories: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenPageDetail: (String) -> Unit,
+    onOpenSubmitPage: () -> Unit,
+    onOpenAlerts: () -> Unit,
+    onRequireLogin: () -> Unit
 ) {
-    var feed by remember { mutableStateOf<HomeFeed?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var feed by remember { mutableStateOf<HomeFeedData?>(null) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var activeSort by remember { mutableStateOf(PageSortOption.MOST_LIKED) }
+    var showSortSheet by remember { mutableStateOf(false) }
+    var favIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var reloadTrigger by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
-        feed = repository.fetchHomeFeed()
-        loading = false
+    LaunchedEffect(reloadTrigger) {
+        if (feed == null) isLoading = true
+        errorMessage = null
+        repository.observeHomeFeedSwr().collect { result ->
+            result.onSuccess { data ->
+                feed = data
+                isLoading = false
+                errorMessage = null
+            }.onFailure { err ->
+                if (feed == null) {
+                    errorMessage = err.localizedMessage ?: "Unable to sync live Firestore feed."
+                }
+                isLoading = false
+            }
+        }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SurfaceOffWhite),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        item {
+    fun toggleFavoriteOptimistic(pageId: String) {
+        if (repository.isGuest()) {
+            onRequireLogin()
+            return
+        }
+        val wasFav = pageId in favIds
+        val nextFav = !wasFav
+        // Optimistic immediate flip
+        favIds = if (nextFav) favIds + pageId else favIds - pageId
+        scope.launch {
+            repository.toggleFavorite(pageId, nextFav).onFailure { err ->
+                // Automatic rollback on Firestore failure
+                favIds = if (wasFav) favIds + pageId else favIds - pageId
+                snackbarHostState.showSnackbar(
+                    err.localizedMessage ?: "Failed to update favorite. Please try again."
+                )
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = SoftBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .shadow(12.dp, RoundedCornerShape(50), ambientColor = OrangeGlow, spotColor = OrangeGlow)
+                    .clip(RoundedCornerShape(50))
+                    .background(Orange600)
+                    .clickable(onClick = onOpenSubmitPage)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_plus),
+                    contentDescription = null,
+                    tint = PureWhite,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.action_submit),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PureWhite,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+        ) {
+            OfflineBanner(visible = isOffline)
+
+            // Header: Good Morning! + orange pin + Dhaka + circular white Bell button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_social_bazar_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Good Morning!",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateInk
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Social ", style = MaterialTheme.typography.headlineMedium, color = BrandOrange)
-                    Text("Bazar", style = MaterialTheme.typography.headlineMedium, color = BrandTeal)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_pin),
+                            contentDescription = null,
+                            tint = Orange600,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Dhaka",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Orange600,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
-                Button(
-                    onClick = onSubmitPageClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .softElevatedCard(CircleShape, elevation = 6.dp)
+                        .clickable(onClick = onOpenAlerts),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_add),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        painter = painterResource(R.drawable.ic_bell),
+                        contentDescription = "Alerts",
+                        tint = SlateInk,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.home_submit_page), style = MaterialTheme.typography.labelLarge)
                 }
             }
-        }
 
-        // Quick search entry that opens All Pages
-        item {
-            Surface(
+            // Rounded white Search Page bar + detached orange filter button
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onSeeAllClick),
-                shape = RoundedCornerShape(12.dp),
-                color = SurfaceWhite,
-                border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .softElevatedCard(RoundedCornerShape(25.dp), elevation = 8.dp)
+                        .clickable(onClick = onOpenSearch)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_search),
                         contentDescription = null,
-                        tint = TextMuted,
-                        modifier = Modifier.size(20.dp)
+                        tint = Orange600,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = stringResource(R.string.home_search_hint),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextMuted
+                        text = "Search Page",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SlateMuted
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = OrangeGlow, spotColor = OrangeGlow)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Orange600)
+                        .clickable { showSortSheet = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_filter_sliders),
+                        contentDescription = "Sort & Filter",
+                        tint = PureWhite,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
-        }
 
-        // Top banner ad slot placeholder
-        item { AdBannerPlaceholder() }
+            when {
+                isLoading && feed == null -> HomeFeedShimmer()
+                errorMessage != null && feed == null -> ErrorStateView(
+                    title = "Could not load home feed",
+                    message = errorMessage ?: "Network or Firestore error.",
+                    onRetry = { reloadTrigger++ }
+                )
+                feed != null -> {
+                    val data = feed!!
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        // All 13 Categories + View all -> AllCategoriesScreen
+                        item(key = "sec_categories", contentType = "categories") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionHeaderRow("Categories", onViewAll = onOpenAllCategories)
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(
+                                        items = data.categories,
+                                        key = { it },
+                                        contentType = { "category_chip" }
+                                    ) { cat ->
+                                        CategoryIconChip(
+                                            label = cat,
+                                            selected = selectedCategory == cat,
+                                            onClick = {
+                                                selectedCategory = cat
+                                                if (cat != "All") onOpenAllPages(cat)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-        if (loading) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CircularProgressIndicator(color = BrandOrange)
+                        // Prominent Browse All Pages (A-Z) entry card
+                        item(key = "sec_browse_all", contentType = "browse_all") {
+                            BrowseAllFeatureCard(
+                                onClick = { onOpenAllPages(null) },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+
+                        // Sponsored
+                        if (data.sponsored.isNotEmpty()) {
+                            item(key = "sec_sponsored", contentType = "carousel") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeaderRow("Sponsored") { onOpenAllPages(null) }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(data.sponsored, key = { "sp_${it.id}" }, contentType = { "page_card" }) { page ->
+                                            DraftTopRatedCard(
+                                                page = page,
+                                                isFavorite = page.id in favIds,
+                                                onClick = { onOpenPageDetail(page.id) },
+                                                onFavoriteClick = { toggleFavoriteOptimistic(page.id) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Top Rated
+                        if (data.topRated.isNotEmpty()) {
+                            item(key = "sec_top_rated", contentType = "carousel") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeaderRow("Top Rated") { onOpenAllPages(null) }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(data.topRated, key = { "tr_${it.id}" }, contentType = { "page_card" }) { page ->
+                                            DraftTopRatedCard(
+                                                page = page,
+                                                isFavorite = page.id in favIds,
+                                                onClick = { onOpenPageDetail(page.id) },
+                                                onFavoriteClick = { toggleFavoriteOptimistic(page.id) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Clean Native Ad Slot Card
+                        item(key = "sec_ad_slot", contentType = "ad_slot") {
+                            AdSlotCard(modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+
+                        // Most Liked
+                        if (data.mostLiked.isNotEmpty()) {
+                            item(key = "sec_most_liked", contentType = "list_section") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeaderRow("Most Liked") { onOpenAllPages(null) }
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        data.mostLiked.take(3).forEach { page ->
+                                            key("ml_${page.id}") {
+                                                DraftRecommendedRow(
+                                                    page = page,
+                                                    onClick = { onOpenPageDetail(page.id) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // New & Emerging
+                        if (data.newEmerging.isNotEmpty()) {
+                            item(key = "sec_new_emerging", contentType = "carousel") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeaderRow("New & Emerging") { onOpenAllPages(null) }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(data.newEmerging, key = { "ne_${it.id}" }, contentType = { "page_card" }) { page ->
+                                            DraftTopRatedCard(
+                                                page = page,
+                                                isFavorite = page.id in favIds,
+                                                onClick = { onOpenPageDetail(page.id) },
+                                                onFavoriteClick = { toggleFavoriteOptimistic(page.id) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Recommended
+                        if (data.recommended.isNotEmpty()) {
+                            item(key = "sec_recommended", contentType = "list_section") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeaderRow("Recommended") { onOpenAllPages(null) }
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        data.recommended.take(4).forEach { page ->
+                                            key("rc_${page.id}") {
+                                                DraftRecommendedRow(
+                                                    page = page,
+                                                    onClick = { onOpenPageDetail(page.id) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-        } else {
-            val data = feed ?: HomeFeed()
-
-            item {
-                HomeCarouselSection(
-                    title = stringResource(R.string.home_top_rated),
-                    pages = data.topRated,
-                    onSeeAllClick = onSeeAllClick,
-                    onPageClick = onPageClick
-                )
-            }
-
-            item {
-                HomeCarouselSection(
-                    title = stringResource(R.string.home_sponsored),
-                    pages = data.sponsored,
-                    onSeeAllClick = onSeeAllClick,
-                    onPageClick = onPageClick
-                )
-            }
-
-            item { AdNativePlaceholder() }
-
-            item {
-                HomeCarouselSection(
-                    title = stringResource(R.string.home_most_liked),
-                    pages = data.mostLiked,
-                    onSeeAllClick = onSeeAllClick,
-                    onPageClick = onPageClick
-                )
-            }
-
-            item {
-                HomeCarouselSection(
-                    title = stringResource(R.string.home_new_emerging),
-                    pages = data.newEmerging,
-                    onSeeAllClick = onSeeAllClick,
-                    onPageClick = onPageClick
-                )
-            }
-
-            item {
-                HomeCarouselSection(
-                    title = stringResource(R.string.home_recommended),
-                    pages = data.recommended,
-                    onSeeAllClick = onSeeAllClick,
-                    onPageClick = onPageClick
-                )
             }
         }
     }
-}
 
-@Composable
-private fun HomeCarouselSection(
-    title: String,
-    pages: List<ShopPage>,
-    onSeeAllClick: () -> Unit,
-    onPageClick: (String) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionHeader(
-            title = title,
-            actionLabel = stringResource(R.string.home_see_all),
-            onAction = onSeeAllClick
+    if (showSortSheet) {
+        SortByBottomSheet(
+            selectedOption = activeSort,
+            onSelect = { activeSort = it; onOpenAllPages(null) },
+            onClear = { activeSort = PageSortOption.MOST_LIKED },
+            onDismiss = { showSortSheet = false }
         )
-        if (pages.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = SurfaceWhite,
-                border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
-            ) {
-                Text(
-                    text = "Feed will populate from meta/home_feed once Cloud Functions pre-compute runs.",
-                    modifier = Modifier.padding(14.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextMuted,
-                    fontWeight = FontWeight.Normal
-                )
-            }
-        } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(pages, key = { it.id }) { page ->
-                    PageCard(
-                        page = page,
-                        compact = true,
-                        onClick = { onPageClick(page.id) }
-                    )
-                }
-            }
-        }
     }
 }

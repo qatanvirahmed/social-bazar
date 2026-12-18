@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_orange">#EA580C</color>
-    <color name="brand_orange_dark">#C2410C</color>
-    <color name="brand_orange_light">#FFEDD5</color>
-    <color name="brand_teal">#0F766E</color>
-    <color name="brand_teal_dark">#115E59</color>
-    <color name="brand_teal_light">#CCFBF1</color>
-    <color name="surface_white">#FFFFFF</color>
-    <color name="surface_offwhite">#F8FAFC</color>
-    <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#475569</color>
+    <color name="brand_orange_50">#FFF7ED</color>
+    <color name="brand_orange_100">#FFEDD5</color>
+    <color name="brand_orange_300">#FDBA74</color>
+    <color name="brand_orange_600">#EA580C</color>
+    <color name="brand_orange_700">#C2410C</color>
+    <color name="brand_orange_800">#9A3412</color>
+
+    <color name="brand_teal_50">#F0FDFA</color>
+    <color name="brand_teal_100">#CCFBF1</color>
+    <color name="brand_teal_300">#5EEAD4</color>
+    <color name="brand_teal_600">#0F766E</color>
+    <color name="brand_teal_700">#0F5C56</color>
+    <color name="brand_teal_800">#115E59</color>
+
+    <color name="surface_bg">#F8FAFC</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="border_hairline">#E2E8F0</color>
+    <color name="ink_primary">#0F172A</color>
+    <color name="ink_muted">#64748B</color>
 </resources>

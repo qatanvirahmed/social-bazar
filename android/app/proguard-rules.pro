@@ -1,6 +1,5 @@
-# Keep Firebase & Firestore data models
+# Social Bazar ProGuard / R8 Rules
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.socialbazar.app.data.model.** { *; }
 -keepclassmembers class com.socialbazar.app.data.model.** { *; }
--keepattributes Signature, *Annotation*
-
-# Keep Facebook SDK
--keep class com.facebook.** { *; }
+-keepclassmembers class com.google.firebase.** { *; }
