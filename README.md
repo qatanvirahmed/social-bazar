@@ -20,7 +20,7 @@ social-bazar/
 ├── storage-lifecycle.json        # 180-day proof auto-delete lifecycle policy
 ├── .firebaserc.example           # Copy to .firebaserc with your Firebase project ID
 ├── .github/workflows/ci.yml      # GitHub Actions CI (Functions, Web, Android APK)
-├── functions/                    # Cloud Functions Gen 2 (TypeScript, asia-south1)
+├── functions/                    # Cloud Functions Gen 2 (TypeScript, asia-southeast1)
 ├── admin/                        # Web Admin panel (Next.js, TypeScript, Tailwind CSS)
 ├── landing/                      # Marketing landing site (Next.js, TypeScript, Tailwind CSS)
 ├── android/                      # Native Android app (Kotlin, Jetpack Compose, Paging 3)

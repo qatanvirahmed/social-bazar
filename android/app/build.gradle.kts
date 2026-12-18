@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+val useEmulatorProp: Boolean = (project.findProperty("useEmulator") as? String)?.toBoolean() ?: false
+
 android {
     namespace = "com.socialbazar.app"
     compileSdk = 35
@@ -21,8 +23,9 @@ android {
             useSupportLibrary = true
         }
 
-        // Firebase Emulator Suite toggle (true for debug/local development)
-        buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "true")
+        // Default to LIVE Firebase (social-bazar-d2971) so debug APKs work on real phones.
+        // Pass -PuseEmulator=true to Gradle when testing against a local Emulator Suite.
+        buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useEmulatorProp.toString())
         buildConfigField("String", "EMULATOR_HOST", "\"10.0.2.2\"")
         buildConfigField("int", "AUTH_EMULATOR_PORT", "9099")
         buildConfigField("int", "FIRESTORE_EMULATOR_PORT", "8080")
@@ -42,7 +45,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "true")
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useEmulatorProp.toString())
         }
     }
 

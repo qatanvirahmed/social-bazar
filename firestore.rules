@@ -20,9 +20,14 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Pre-computed Home Feed (public read, server/admin write only)
+    // Pre-computed Home Feed & App Config (public read, admin write)
     // -------------------------------------------------------------------------
     match /meta/home_feed {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /meta/ad_config {
       allow read: if true;
       allow write: if isAdmin();
     }
@@ -33,116 +38,147 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Taxonomy Categories (public read, admin write)
+    // -------------------------------------------------------------------------
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
     // O(1) Duplicate Lookup Index for Facebook Page URLs
-    // Public read/check; strictly server-managed writes via Cloud Functions.
+    // Public read/check; Admin writes on Spark plan (or Cloud Functions later).
     // -------------------------------------------------------------------------
     match /page_slugs/{normalizedFbKey} {
-      allow read: if true;
-      allow write: if false;
-    }
-
-    // -------------------------------------------------------------------------
-    // Proof SHA-256 Hash Deduplication Registry
-    // Server/admin only (never exposed to public clients).
-    // -------------------------------------------------------------------------
-    match /proof_hashes/{sha256} {
-      allow read: if isAdmin();
-      allow write: if false;
-    }
-
-    // -------------------------------------------------------------------------
-    // Approved Public Business Pages
-    // Public read; writes strictly managed by Cloud Functions / Admin.
-    // -------------------------------------------------------------------------
-    match /pages/{pageId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // Pending / Rejected Page Submissions
-    // Submitter and Admin can read; mutations go through Cloud Functions.
+    // Proof SHA-256 Hash Deduplication Registry (admin only)
     // -------------------------------------------------------------------------
-    match /page_submissions/{submissionId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.submittedBy == request.auth.uid);
-      allow write: if false;
+    match /proof_hashes/{sha256} {
+      allow read, write: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // Public Reviews (instant publishing via Cloud Functions)
-    // Public read for non-removed reviews; Admin sees all. Writes server-only.
+    // Approved Public Business Pages
+    // Public read; writes strictly restricted to Admin.
+    // -------------------------------------------------------------------------
+    match /pages/{pageId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+
+      // Legacy subcollection read fallback for older clients
+      match /reviews/{reviewId} {
+        allow read: if true;
+        allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Pending / Rejected Page Submissions
+    // Spark-plan direct create by authenticated user; Admin reads & moderates.
+    // -------------------------------------------------------------------------
+    match /page_submissions/{submissionId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && (resource.data.submittedBy == request.auth.uid || resource.data.userId == request.auth.uid));
+      allow create: if isSignedIn()
+        && (request.resource.data.userId == request.auth.uid || request.resource.data.submittedBy == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Reviews (instant publishing on Spark plan & Cloud Functions)
     // -------------------------------------------------------------------------
     match /reviews/{reviewId} {
       allow read: if resource.data.visibility == 'public' || isAdmin();
-      allow write: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.visibility == 'public';
+      allow update, delete: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // User Profiles & Gamification Summaries
-    // Owner and Admin can read; writes server-managed to protect points/levels.
+    // User Profiles, Favorites & Alerts
     // -------------------------------------------------------------------------
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create, update, delete: if false;
+      allow create: if isOwner(userId);
+      allow update: if isAdmin() || isOwner(userId);
+      allow delete: if isAdmin() || isOwner(userId);
+
+      match /favorites/{pageId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /alerts/{alertId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isAdmin();
+      }
     }
 
     // -------------------------------------------------------------------------
     // Immutable Redemption-Ready Points Ledger
-    // Owner and Admin can read; strictly append-only by server.
     // -------------------------------------------------------------------------
     match /points_ledger/{entryId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // Daily Rewarded Ad Tracking & Daily Point Caps (Server-only)
+    // Daily Rewarded Ad Tracking & Daily Point Caps
     // -------------------------------------------------------------------------
     match /ad_rewards/{docId} {
       allow read: if isAdmin();
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     match /daily_caps/{docId} {
       allow read: if isAdmin();
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
     // Review Dispute / Report Queue
-    // Reporter and Admin can read; mutations via Cloud Functions.
     // -------------------------------------------------------------------------
     match /disputes/{disputeId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.reportedBy == request.auth.uid);
-      allow write: if false;
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // Monthly Leaderboards (public read, server write)
+    // Monthly Leaderboards (public read, admin write)
     // -------------------------------------------------------------------------
     match /leaderboards/{monthKey} {
       allow read: if true;
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // Rate Limits & Phase 2 Claim Codes (Server-only, TTL-enabled)
+    // Rate Limits & Phase 2 Claim Codes (admin only)
     // -------------------------------------------------------------------------
     match /rate_limits/{limitId} {
-      allow read, write: if false;
+      allow read, write: if isAdmin();
     }
 
     match /claim_codes/{codeId} {
-      allow read: if isAdmin();
-      allow write: if false;
+      allow read, write: if isAdmin();
     }
 
     // -------------------------------------------------------------------------
-    // Bulk CSV Import Audit Logs (Admin read only, server write)
+    // Bulk CSV Import Audit Logs (admin only)
     // -------------------------------------------------------------------------
     match /import_jobs/{jobId} {
-      allow read: if isAdmin();
-      allow write: if false;
+      allow read, write: if isAdmin();
     }
 
     // Default deny

@@ -38,16 +38,72 @@ class BazarRepository(
 
     /**
      * Single-document read cost optimization: fetches pre-computed `meta/home_feed`.
-     * Returns an empty fallback feed if the document hasn't been seeded yet.
+     * Gracefully falls back to querying live `pages` collection (limit 20) when
+     * `meta/home_feed` does not exist yet or is empty (e.g., fresh Spark-plan setup).
      */
     suspend fun fetchHomeFeed(): HomeFeed {
         return try {
             val snap = firestore.collection("meta").document("home_feed").get().await()
             if (snap.exists()) {
-                snap.toObject(HomeFeed::class.java) ?: HomeFeed()
-            } else {
-                HomeFeed()
+                val feed = snap.toObject(HomeFeed::class.java)
+                if (feed != null && !isFeedEmpty(feed)) {
+                    return feed
+                }
             }
+            fetchFallbackHomeFeedFromPages()
+        } catch (_: Exception) {
+            fetchFallbackHomeFeedFromPages()
+        }
+    }
+
+    private fun isFeedEmpty(feed: HomeFeed): Boolean {
+        return feed.topRated.isEmpty() &&
+            feed.mostLiked.isEmpty() &&
+            feed.sponsored.isEmpty() &&
+            feed.newEmerging.isEmpty() &&
+            feed.recommended.isEmpty()
+    }
+
+    private suspend fun fetchFallbackHomeFeedFromPages(): HomeFeed {
+        return try {
+            val docs = firestore.collection("pages")
+                .limit(20)
+                .get()
+                .await()
+                .documents
+                .filter {
+                    val status = it.getString("status")?.lowercase(Locale.US) ?: "approved"
+                    status != "suspended" && status != "rejected"
+                }
+
+            val pages = docs.mapNotNull { doc ->
+                val page = doc.toObject(ShopPage::class.java)?.copy(id = doc.id)
+                if (page != null && page.category.isBlank()) {
+                    page.copy(
+                        category = doc.getString("categoryName") ?: "",
+                        subCategory = doc.getString("subCategoryName") ?: "",
+                        normalizedFbKey = doc.getString("slug") ?: page.normalizedFbKey
+                    )
+                } else {
+                    page
+                }
+            }
+
+            if (pages.isEmpty()) return HomeFeed()
+
+            val topRated = pages.sortedByDescending { it.weightedRating }.take(15)
+            val mostLiked = pages.sortedByDescending { it.reviewCount }.take(15)
+            val sponsored = pages.filter { it.isSponsored }.take(15)
+            val newEmerging = pages.take(15)
+
+            HomeFeed(
+                topRated = topRated,
+                mostLiked = mostLiked,
+                sponsored = sponsored,
+                newEmerging = newEmerging,
+                recommended = topRated,
+                updatedAt = Timestamp.now()
+            )
         } catch (_: Exception) {
             HomeFeed()
         }
@@ -80,25 +136,66 @@ class BazarRepository(
     suspend fun getPageDetail(pageId: String): ShopPage? {
         return try {
             val snap = firestore.collection("pages").document(pageId).get().await()
-            snap.toObject(ShopPage::class.java)?.copy(id = snap.id)
+            if (!snap.exists()) return null
+            val page = snap.toObject(ShopPage::class.java)?.copy(id = snap.id) ?: return null
+            if (page.category.isBlank()) {
+                page.copy(
+                    category = snap.getString("categoryName") ?: "",
+                    subCategory = snap.getString("subCategoryName") ?: "",
+                    normalizedFbKey = snap.getString("slug") ?: page.normalizedFbKey
+                )
+            } else {
+                page
+            }
         } catch (_: Exception) {
             null
         }
     }
 
+    /**
+     * Reads public reviews from top-level `reviews` (Spark-plan & Cloud Functions schema)
+     * and gracefully merges any legacy `pages/{pageId}/reviews` documents.
+     */
     suspend fun getReviewsForPage(pageId: String): List<Review> {
-        return try {
-            firestore.collection("pages").document(pageId)
-                .collection("reviews")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
+        val merged = linkedMapOf<String, Review>()
+
+        try {
+            val topLevel = firestore.collection("reviews")
+                .whereEqualTo("pageId", pageId)
+                .whereEqualTo("visibility", "public")
                 .limit(50)
                 .get()
                 .await()
-                .documents
-                .mapNotNull { it.toObject(Review::class.java)?.copy(id = it.id) }
+            topLevel.documents.forEach { doc ->
+                val review = doc.toObject(Review::class.java)?.copy(
+                    id = doc.id,
+                    userName = doc.getString("userName")
+                        ?: doc.getString("authorLabel")
+                        ?: "Member"
+                )
+                if (review != null) merged[doc.id] = review
+            }
         } catch (_: Exception) {
-            emptyList()
+            // Fall through to legacy subcollection check
         }
+
+        try {
+            val legacy = firestore.collection("pages").document(pageId)
+                .collection("reviews")
+                .limit(50)
+                .get()
+                .await()
+            legacy.documents.forEach { doc ->
+                if (!merged.containsKey(doc.id)) {
+                    val review = doc.toObject(Review::class.java)?.copy(id = doc.id)
+                    if (review != null) merged[doc.id] = review
+                }
+            }
+        } catch (_: Exception) {
+            // Ignore legacy subcollection errors
+        }
+
+        return merged.values.sortedByDescending { it.createdAt?.seconds ?: 0L }
     }
 
     /**
@@ -139,29 +236,37 @@ class BazarRepository(
             coverUrl = ref.downloadUrl.await().toString()
         }
 
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }
         val submission = mapOf(
             "id" to submissionId,
             "userId" to userId,
+            "submittedBy" to userId,
             "pageName" to pageName.trim(),
             "facebookUrl" to facebookUrl.trim(),
+            "normalizedUrl" to facebookUrl.trim(),
             "normalizedFbKey" to key,
+            "slug" to key,
             "category" to category,
+            "categoryName" to category,
             "subCategory" to subCategory,
-            "tags" to tags.map { it.trim() }.filter { it.isNotEmpty() },
+            "subCategoryName" to subCategory,
+            "tags" to cleanTags,
             "location" to location.trim(),
             "phone" to phone.trim(),
             "description" to description.trim(),
             "coverImageUrl" to coverUrl,
-            "status" to SubmissionStatus.PENDING.name,
-            "createdAt" to Timestamp.now()
+            "status" to "pending",
+            "createdAt" to Timestamp.now(),
+            "submittedAt" to Timestamp.now()
         )
         firestore.collection("page_submissions").document(submissionId).set(submission).await()
         submissionId
     }
 
     /**
-     * Publishes a review instantly. If a processed proof image is attached, uploads it to
-     * private admin-only Storage path `proofs/{YYYY-MM}/{reviewId}.webp` with SHA-256 metadata.
+     * Publishes a review instantly to top-level `reviews/{reviewId}` (matching Spark-plan
+     * firestore.rules and the Admin Moderation Queue). If a processed proof image is attached,
+     * uploads it to private admin-only Storage path `proofs/{YYYY-MM}/{reviewId}.webp`.
      */
     suspend fun submitReview(
         pageId: String,
@@ -191,21 +296,29 @@ class BazarRepository(
             badge = VerificationBadge.PROOF_PENDING
         }
 
+        val displayName = userName.ifBlank { "Member" }
         val reviewData = hashMapOf(
             "id" to reviewId,
             "pageId" to pageId,
             "userId" to userId,
-            "userName" to userName.ifBlank { "Member" },
+            "authorUid" to userId,
+            "userName" to displayName,
+            "authorLabel" to displayName,
             "rating" to rating.coerceIn(1, 5),
             "comment" to comment.trim(),
+            "visibility" to "public",
+            "status" to if (proof != null) "pending" else "approved",
             "verificationStatus" to badge.name,
             "proofStoragePath" to proofPath,
+            "proofPath" to (proofPath ?: ""),
             "proofSha256" to proof?.sha256Hex,
+            "proofHash" to (proof?.sha256Hex ?: ""),
+            "proofSizeKb" to ((proof?.webpBytes?.size ?: 0) / 1024),
+            "exifStripped" to true,
             "createdAt" to Timestamp.now()
         )
 
-        firestore.collection("pages").document(pageId)
-            .collection("reviews").document(reviewId)
+        firestore.collection("reviews").document(reviewId)
             .set(reviewData)
             .await()
 
@@ -264,12 +377,17 @@ class BazarRepository(
     suspend fun submitReport(userId: String, pageId: String, reason: String) {
         val data = mapOf(
             "userId" to userId,
+            "reportedBy" to userId,
             "pageId" to pageId,
+            "targetType" to "page",
+            "targetId" to pageId,
+            "targetTitle" to pageId,
             "reason" to reason.trim(),
-            "status" to "OPEN",
+            "details" to reason.trim(),
+            "status" to "open",
             "createdAt" to Timestamp.now()
         )
-        firestore.collection("reports").add(data).await()
+        firestore.collection("disputes").add(data).await()
     }
 
     suspend fun fetchAlerts(userId: String): List<AlertItem> {
@@ -298,9 +416,16 @@ class BazarRepository(
         return try {
             firestore.collection("page_submissions")
                 .whereEqualTo("userId", userId)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
                 .get().await()
-                .documents.mapNotNull { it.toObject(PageSubmission::class.java)?.copy(id = it.id) }
+                .documents.mapNotNull { doc ->
+                    val statusRaw = doc.getString("status")?.uppercase(Locale.US) ?: "PENDING"
+                    val parsedStatus = runCatching { SubmissionStatus.valueOf(statusRaw) }
+                        .getOrDefault(SubmissionStatus.PENDING)
+                    doc.toObject(PageSubmission::class.java)?.copy(
+                        id = doc.id,
+                        status = parsedStatus
+                    )
+                }.sortedByDescending { it.createdAt?.seconds ?: 0L }
         } catch (_: Exception) {
             emptyList()
         }
@@ -327,7 +452,7 @@ class BazarRepository(
     }
 
     /**
-     * Records a rewarded ad completion UI event (production validates server-side via Asia/Dhaka date).
+     * Records a rewarded ad completion event.
      */
     suspend fun recordRewardedAdWatch(userId: String, currentCount: Int): Result<Int> = runCatching {
         require(currentCount < GamificationCalculator.MAX_DAILY_REWARDED_ADS) {
